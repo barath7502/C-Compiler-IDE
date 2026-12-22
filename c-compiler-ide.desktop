@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=C Compiler IDE
+GenericName=C IDE
+Comment=Lightweight native Rust C Compiler IDE
+Exec=c-compiler-ide
+Icon=c-compiler-ide
+Terminal=false
+Categories=Development;IDE;TextEditor;
+StartupWMClass=c-compiler-ide

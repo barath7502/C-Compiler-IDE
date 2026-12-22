@@ -10,10 +10,25 @@ impl App {
         install_system_fonts(&cc.egui_ctx);
 
         let cfg = load_config();
-        let theme = cfg.theme.unwrap_or(ThemeMode::Dark);
+        let system_is_dark = detect_system_dark_mode();
+        let theme = cfg.theme.unwrap_or(ThemeMode::System);
+        let ui_compact = cfg.ui_compact.unwrap_or(false);
+        let ui_rounding = cfg.ui_rounding.unwrap_or(6.0).clamp(2.0, 12.0);
+        let effective_dark = match theme {
+            ThemeMode::Dark => true,
+            ThemeMode::Light => false,
+            ThemeMode::System => system_is_dark,
+        };
         let custom_bg = cfg.custom_bg;
         let custom_btn = cfg.custom_btn;
-        apply_theme_and_ui_fonts(&cc.egui_ctx, theme, custom_bg, custom_btn);
+        apply_theme_and_ui_fonts(
+            &cc.egui_ctx,
+            effective_dark,
+            custom_bg,
+            custom_btn,
+            ui_compact,
+            ui_rounding,
+        );
 
         let (tx, rx) = channel();
 
@@ -78,20 +93,39 @@ impl App {
 
             settings_open: false,
             settings_tab: SettingsTab::Appearance,
+            settings_search: String::new(),
+            ai_settings_open: false,
+            ai_settings_tab: AiSettingsTab::Provider,
+            ai_settings_search: String::new(),
             github_open: false,
+            github_tab: GithubTab::Account,
+            github_search: String::new(),
             theme,
+            system_is_dark,
+            ui_compact,
+            ui_rounding,
             custom_bg,
             custom_btn,
+            custom_topbar_bg: cfg.custom_topbar_bg,
+            custom_tabbar_bg: cfg.custom_tabbar_bg,
+            custom_statusbar_bg: cfg.custom_statusbar_bg,
             custom_out_bg: cfg.custom_out_bg,
+            custom_explorer_bg: cfg.custom_explorer_bg,
+            custom_pinned_bg: cfg.custom_pinned_bg,
+            custom_editor_bg: cfg.custom_editor_bg,
+            custom_ai_bg: cfg.custom_ai_bg,
             custom_editor_fg: cfg.custom_editor_fg,
             custom_output_fg: cfg.custom_output_fg,
             custom_input_fg: cfg.custom_input_fg,
+            output_blink_cursor: cfg.output_blink_cursor.unwrap_or(false),
             border_cfg: BorderConfig {
                 mode: cfg.border_mode.unwrap_or(BorderEffectMode::Standard),
                 trigger: cfg.border_trigger.unwrap_or(BorderTrigger::AlwaysOn),
                 color1: cfg.border_color1.unwrap_or([56, 130, 246]),
                 color2: cfg.border_color2,
                 color3: cfg.border_color3,
+                color4: cfg.border_color4,
+                color5: cfg.border_color5,
                 apply_output: cfg.border_apply_output.unwrap_or(true),
                 apply_chatbox: cfg.border_apply_chatbox.unwrap_or(true),
             },
@@ -115,6 +149,26 @@ impl App {
             authorizing: false,
             auto_publish: cfg.auto_publish.unwrap_or(false),
             publish_mode: cfg.publish_mode.unwrap_or(PublishMode::OnlyC),
+            publish_settings: PublishFileSettings {
+                c_cpp: cfg.pub_c_cpp.unwrap_or(true),
+                executables: cfg.pub_exe.unwrap_or(false),
+                text_docs: cfg.pub_text.unwrap_or(true),
+                images: cfg.pub_images.unwrap_or(true),
+                videos: cfg.pub_videos.unwrap_or(true),
+                pdfs: cfg.pub_pdfs.unwrap_or(true),
+                other_project: cfg.pub_other.unwrap_or(true),
+                custom_exts: cfg.pub_custom_exts,
+            },
+            never_publish: cfg.never_publish.into_iter().collect(),
+            pinned_files: cfg.pinned_files.into_iter().collect(),
+            explorer_filter: ExplorerFilter {
+                show_c: cfg.exp_show_c.unwrap_or(true),
+                show_txt: cfg.exp_show_txt.unwrap_or(true),
+                show_exe: cfg.exp_show_exe.unwrap_or(false),
+                show_all: cfg.exp_show_all.unwrap_or(false),
+            },
+            select_publish_open: false,
+            select_publish_files: Vec::new(),
             publish_due: None,
             detected_repos,
             remote_repos: vec![],
@@ -172,29 +226,58 @@ impl App {
                 } else if let Some(k) = saved_keys.get(prov.as_str()) {
                     active_key = k.clone();
                 }
+                let cached_models = cfg.ai_cached_models;
+                let init_slot = prov
+                    .resolve(&active_key, &cfg.ai_custom_url)
+                    .unwrap_or(prov)
+                    .as_str()
+                    .to_string();
+                let init_fetched = cached_models
+                    .get(&init_slot)
+                    .cloned()
+                    .unwrap_or_default();
                 AiState {
                     config: AiConfig {
                         provider: prov,
                         api_key: active_key,
                         saved_keys,
+                        cached_models,
                         model: cfg.ai_model,
-                    custom_url: cfg.ai_custom_url,
-                    auto_fill: cfg.ai_auto_fill.unwrap_or(false),
-                    auto_explain_errors: cfg.ai_auto_explain_errors.unwrap_or(false),
+                        custom_url: cfg.ai_custom_url,
+                        auto_fill: cfg.ai_auto_fill.unwrap_or(false),
+                        auto_explain_errors: cfg.ai_auto_explain_errors.unwrap_or(false),
                         auto_fix_errors: cfg.ai_auto_fix_errors.unwrap_or(false),
                     },
+                    fetched_models: init_fetched,
                     ..Default::default()
                 }
             },
 
             compilers,
+            clang_format_path: None,
+            toolchain_setup_open: false,
+            toolchain_setup_seen: cfg.toolchain_setup_seen,
+            open_picker_open: false,
             installing_compiler: false,
             compiler_install_log: String::new(),
 
             autosave: cfg.autosave.unwrap_or(true),
             finder: Finder::default(),
             ac: AutoComplete::default(),
+            ac_enabled: cfg.ac_enabled.unwrap_or(true),
+            ac_ghost_text: cfg.ac_ghost_text.unwrap_or(true),
+            ac_smart_context: cfg.ac_smart_context.unwrap_or(true),
+            show_line_numbers: cfg.show_line_numbers.unwrap_or(true),
+            highlight_current_line: cfg.highlight_current_line.unwrap_or(true),
+            auto_close_pairs: cfg.auto_close_pairs.unwrap_or(true),
+            format_on_save: cfg.format_on_save.unwrap_or(false),
+            formatter_mode: cfg.formatter_mode.unwrap_or(FormatterMode::BuiltIn),
+            tab_size: cfg.tab_size.unwrap_or(4).clamp(2, 8),
+            intellisense: c_intellisense::CompletionEngine::new(c_intellisense::CompletionConfig::default()),
             cursor_ln_col: (1, 1),
+            diag_cache: None,
+            splash_started: Instant::now(),
+            splash_done: false,
             pending_scroll: None,
             status,
             tx,
@@ -209,8 +292,37 @@ impl App {
             }
         }
 
+        app.clang_format_path = find_clang_format();
+        if app.formatter_mode == FormatterMode::ClangFormat && app.clang_format_path.is_none() {
+            app.formatter_mode = FormatterMode::BuiltIn;
+        } else if cfg.formatter_mode.is_none() && app.clang_format_path.is_some() {
+            app.formatter_mode = FormatterMode::ClangFormat;
+        }
+        app.toolchain_setup_open = app.compilers.c.is_none()
+            || (!app.toolchain_setup_seen && app.clang_format_path.is_none());
+        cc.egui_ctx
+            .send_viewport_cmd(egui::ViewportCommand::Maximized(true));
         app.save_config();
         app
+    }
+
+    fn effective_is_dark(&self) -> bool {
+        match self.theme {
+            ThemeMode::Dark => true,
+            ThemeMode::Light => false,
+            ThemeMode::System => self.system_is_dark,
+        }
+    }
+
+    fn apply_current_theme(&self, ctx: &egui::Context) {
+        apply_theme_and_ui_fonts(
+            ctx,
+            self.effective_is_dark(),
+            self.custom_bg,
+            self.custom_btn,
+            self.ui_compact,
+            self.ui_rounding,
+        );
     }
 
     fn save_config(&self) {
@@ -227,15 +339,25 @@ impl App {
             theme: Some(self.theme),
             custom_bg: self.custom_bg,
             custom_btn: self.custom_btn,
+            custom_topbar_bg: self.custom_topbar_bg,
+            custom_tabbar_bg: self.custom_tabbar_bg,
+            custom_statusbar_bg: self.custom_statusbar_bg,
             custom_out_bg: self.custom_out_bg,
+            custom_explorer_bg: self.custom_explorer_bg,
+            custom_pinned_bg: self.custom_pinned_bg,
+            custom_editor_bg: self.custom_editor_bg,
+            custom_ai_bg: self.custom_ai_bg,
             custom_editor_fg: self.custom_editor_fg,
             custom_output_fg: self.custom_output_fg,
             custom_input_fg: self.custom_input_fg,
+            output_blink_cursor: Some(self.output_blink_cursor),
             border_mode: Some(self.border_cfg.mode),
             border_trigger: Some(self.border_cfg.trigger),
             border_color1: Some(self.border_cfg.color1),
             border_color2: self.border_cfg.color2,
             border_color3: self.border_cfg.color3,
+            border_color4: self.border_cfg.color4,
+            border_color5: self.border_cfg.color5,
             border_apply_output: Some(self.border_cfg.apply_output),
             border_apply_chatbox: Some(self.border_cfg.apply_chatbox),
             file_sort: Some(self.file_sort),
@@ -247,11 +369,38 @@ impl App {
             ai_provider: Some(self.ai.config.provider),
             ai_api_key: self.ai.config.api_key.clone(),
             ai_saved_keys: self.ai.config.saved_keys.clone(),
+            ai_cached_models: self.ai.config.cached_models.clone(),
             ai_model: self.ai.config.model.clone(),
             ai_custom_url: self.ai.config.custom_url.clone(),
             ai_auto_fill: Some(self.ai.config.auto_fill),
             ai_auto_explain_errors: Some(self.ai.config.auto_explain_errors),
             ai_auto_fix_errors: Some(self.ai.config.auto_fix_errors),
+            pub_c_cpp: Some(self.publish_settings.c_cpp),
+            pub_exe: Some(self.publish_settings.executables),
+            pub_text: Some(self.publish_settings.text_docs),
+            pub_images: Some(self.publish_settings.images),
+            pub_videos: Some(self.publish_settings.videos),
+            pub_pdfs: Some(self.publish_settings.pdfs),
+            pub_other: Some(self.publish_settings.other_project),
+            pub_custom_exts: self.publish_settings.custom_exts.clone(),
+            never_publish: self.never_publish.iter().cloned().collect(),
+            pinned_files: self.pinned_files.iter().cloned().collect(),
+            exp_show_c: Some(self.explorer_filter.show_c),
+            exp_show_txt: Some(self.explorer_filter.show_txt),
+            exp_show_exe: Some(self.explorer_filter.show_exe),
+            exp_show_all: Some(self.explorer_filter.show_all),
+            ac_enabled: Some(self.ac_enabled),
+            ac_ghost_text: Some(self.ac_ghost_text),
+            ac_smart_context: Some(self.ac_smart_context),
+            ui_compact: Some(self.ui_compact),
+            ui_rounding: Some(self.ui_rounding),
+            show_line_numbers: Some(self.show_line_numbers),
+            highlight_current_line: Some(self.highlight_current_line),
+            auto_close_pairs: Some(self.auto_close_pairs),
+            format_on_save: Some(self.format_on_save),
+            formatter_mode: Some(self.formatter_mode),
+            tab_size: Some(self.tab_size),
+            toolchain_setup_seen: self.toolchain_setup_seen,
         };
         write_config(&cfg);
     }
@@ -343,6 +492,7 @@ impl App {
                 self.next_id += 1;
                 self.active = self.tabs.len() - 1;
                 self.ac.open = false;
+                self.ac.show_popup = false;
                 self.save_config();
             }
             Err(e) => self.status = format!("Cannot open {}: {e}", path.display()),
@@ -364,6 +514,7 @@ impl App {
                 .min(self.tabs.len().saturating_sub(1));
         }
         self.ac.open = false;
+                self.ac.show_popup = false;
         self.save_config();
     }
 
@@ -374,6 +525,16 @@ impl App {
     }
 
     fn save_active(&mut self) {
+        if self.format_on_save {
+            let is_c_file = self
+                .tabs
+                .get(self.active)
+                .map(|t| is_c_header_or_source(&t.path))
+                .unwrap_or(false);
+            if is_c_file {
+                self.format_active_code();
+            }
+        }
         if let Some(t) = self.tabs.get_mut(self.active) {
             match fs::write(&t.path, &t.text) {
                 Ok(_) => {
@@ -438,19 +599,60 @@ impl App {
         }
     }
 
+    fn open_single_file(&mut self, path: PathBuf) {
+        if self.root.is_none() {
+            if let Some(parent) = path.parent() {
+                self.set_root(parent.to_path_buf());
+            }
+        }
+        self.open_file(path);
+    }
+
     fn format_active_code(&mut self) {
+        if self.clang_format_path.is_none() {
+            self.clang_format_path = find_clang_format();
+        }
+        let cf_bin = self.clang_format_path.clone();
+        let want_cf = self.formatter_mode == FormatterMode::ClangFormat;
+        if want_cf && cf_bin.is_none() {
+            self.status =
+                "clang-format is not installed. Switch to Built-in Formatter or install it in Settings -> Editor."
+                    .into();
+            return;
+        }
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
-        let formatted = c_formatter::format_c_code_auto(&tab.text);
+        let (formatted, used_cf) = if want_cf {
+            if let Some(bin) = &cf_bin {
+                if let Some(out) = format_with_clang_format(bin, &tab.text, &tab.name) {
+                    (out, true)
+                } else {
+                    self.status = "clang-format returned an error while formatting.".into();
+                    return;
+                }
+            } else {
+                return;
+            }
+        } else {
+            (c_formatter::format_c_code_auto(&tab.text), false)
+        };
         if formatted != tab.text {
             tab.text = formatted;
             tab.prev_text = tab.text.clone();
             tab.dirty = true;
             tab.last_edit = Instant::now();
-            self.status = format!("Formatted {}", tab.name);
+            self.status = if used_cf {
+                format!("Formatted {} (clang-format)", tab.name)
+            } else {
+                format!("Formatted {} (built-in)", tab.name)
+            };
         } else {
-            self.status = format!("{} is already formatted", tab.name);
+            self.status = if used_cf {
+                format!("{} is already formatted (clang-format)", tab.name)
+            } else {
+                format!("{} is already formatted", tab.name)
+            };
         }
     }
 
@@ -518,9 +720,8 @@ impl App {
             return;
         }
         if !self.ai.is_ready() {
-            self.settings_open = true;
-            self.settings_tab = SettingsTab::Ai;
-            self.status = "Configure an AI provider & API key in Settings → AI Assistant".into();
+            self.ai_settings_open = true;
+            self.status = "Configure an AI provider & API key in AI Settings".into();
             return;
         }
         self.ai.panel_open = true;
@@ -626,10 +827,12 @@ impl App {
                     return;
                 }
                 let mut name = name.trim().to_string();
-                if bad(&name) {
+                if bad(&name) || name.ends_with('.') {
                     self.status = "Invalid file name".into();
                     return;
                 }
+                // Default to .c only when user omits an extension (e.g. "main" -> "main.c").
+                // Any explicit extension ("main.txt", "main.csv", "data.json", etc.) is preserved verbatim.
                 if !name.contains('.') {
                     name.push_str(".c");
                 }
@@ -640,9 +843,21 @@ impl App {
                 }
                 match fs::write(&path, template_for(&name)) {
                     Ok(_) if path.is_file() => {
+                        // Make sure the newly created file is immediately visible in Explorer
+                        if !self.explorer_filter.matches_file(&path) {
+                            let ext = file_ext_lower(&path);
+                            if matches!(ext.as_str(), "c" | "h") {
+                                self.explorer_filter.show_c = true;
+                            } else if ext == "txt" {
+                                self.explorer_filter.show_txt = true;
+                            } else {
+                                self.explorer_filter.show_all = true;
+                            }
+                            self.save_config();
+                        }
                         self.selected = Some(path.clone());
                         self.open_file(path);
-                        self.status = format!("Created {name}");
+                        self.status = format!("Created {name} ({})", file_kind_preview(&name));
                     }
                     Ok(_) => self.status = "File could not be verified on disk".into(),
                     Err(e) => self.status = format!("Cannot create file: {e}"),
@@ -782,6 +997,7 @@ impl App {
         self.console_focused = true;
         self.ai.panel_open = false;
         self.ac.open = false;
+                self.ac.show_popup = false;
 
         ctx.memory_mut(|m| {
             if let Some(id) = m.focused() {
@@ -1008,26 +1224,6 @@ impl App {
         });
     }
 
-    #[allow(dead_code)]
-    fn clone_repo(&mut self) {
-        if self.cloning || self.authorizing {
-            return;
-        }
-        if let Some(root) = &self.root {
-            self.detected_repos = discover_git_repos(root, &self.clone_dest);
-        } else {
-            self.detected_repos = discover_git_repos(&self.clone_dest, &self.clone_dest);
-        }
-        if !self.repo_exists() {
-            if let Some(existing) = self.detected_repos.first().cloned() {
-                self.set_root(existing);
-                self.status = "Auto-selected existing cloned repository".into();
-                return;
-            }
-        }
-        self.begin_github_connect();
-    }
-
     fn clone_from_url(&mut self, url: String, ctx: &egui::Context) {
         if self.cloning {
             return;
@@ -1080,6 +1276,15 @@ impl App {
     }
 
     fn start_publish(&mut self, ctx: &egui::Context, auto: bool) {
+        self.start_publish_files(ctx, auto, None);
+    }
+
+    fn start_publish_files(
+        &mut self,
+        ctx: &egui::Context,
+        auto: bool,
+        specific: Option<Vec<PathBuf>>,
+    ) {
         if self.publishing {
             return;
         }
@@ -1104,11 +1309,18 @@ impl App {
         } else {
             normalize_url(&self.clone_url)
         };
-        let mode = self.publish_mode;
+        let settings = self.publish_settings.clone();
+        let never_publish = self.never_publish.clone();
         let msg = if auto {
-            format!("Auto-update ({}) from {APP_NAME}", mode.label())
+            format!("Auto-update ({}) from {APP_NAME}", settings.summary_label())
         } else if self.commit_msg.trim().is_empty() {
-            format!("Update {} files", mode.label())
+            match &specific {
+                Some(list) if list.len() == 1 => {
+                    format!("Update {}", file_name(&list[0]))
+                }
+                Some(list) => format!("Update {} selected file(s)", list.len()),
+                None => format!("Update {} files", settings.summary_label()),
+            }
         } else {
             self.commit_msg.trim().to_string()
         };
@@ -1118,10 +1330,61 @@ impl App {
         let ctx = ctx.clone();
         let comp = self.compilers.clone();
         thread::spawn(move || {
-            let ok = publish_job(&root, &url, &msg, mode, &comp, &tx, &ctx);
+            let ok = publish_job(
+                &root,
+                &url,
+                &msg,
+                &settings,
+                &never_publish,
+                specific,
+                &comp,
+                &tx,
+                &ctx,
+            );
             let _ = tx.send(Msg::PublishDone(ok));
             ctx.request_repaint();
         });
+    }
+
+    fn open_select_publish(&mut self) {
+        self.git_installed = detect_git().is_some();
+        if !self.git_installed {
+            self.git_prompt = true;
+            self.status = "Git is not installed — confirm download to publish".into();
+            return;
+        }
+        let Some(root) = self.root.clone() else {
+            self.dialog = Some(Dialog::FolderRequired);
+            self.status = "Please choose a folder first".into();
+            return;
+        };
+        let files = collect_publishable_files(&root, &self.publish_settings, &self.never_publish);
+        self.select_publish_files = files.into_iter().map(|p| (p, true)).collect();
+        self.select_publish_open = true;
+    }
+
+    fn toggle_pin_file(&mut self, path: PathBuf) {
+        let key = normalize_exclude_key(self.root.as_deref(), &path);
+        let name = file_name(&path);
+        if self.pinned_files.remove(&key) {
+            self.status = format!("Unpinned {name}");
+        } else {
+            self.pinned_files.insert(key);
+            self.status = format!("Pinned {name} to top");
+        }
+        self.save_config();
+    }
+
+    fn toggle_never_publish(&mut self, path: PathBuf) {
+        let key = normalize_exclude_key(self.root.as_deref(), &path);
+        let name = file_name(&path);
+        if self.never_publish.remove(&key) {
+            self.status = format!("Re-enabled GitHub publishing for {name}");
+        } else {
+            self.never_publish.insert(key);
+            self.status = format!("{name} marked as Never Publish (excluded from GitHub)");
+        }
+        self.save_config();
     }
 
     // ───── automatic MinGW-w64 installer ─────
@@ -1132,12 +1395,24 @@ impl App {
         }
         self.installing_compiler = true;
         self.compiler_install_log.clear();
-        self.status = "Downloading MinGW-w64 compiler...".into();
+        let need_gcc = self.compilers.c.is_none();
+        let need_clang_format = self.clang_format_path.is_none();
+        self.status = if cfg!(windows) {
+            "Downloading standalone C Toolchain (no full LLVM)..."
+        } else {
+            "Installing C Toolchain..."
+        }
+        .into();
 
         let tx = self.tx.clone();
         let ctx = ctx.clone();
         thread::spawn(move || {
-            let res = install_mingw_job(&tx, &ctx);
+            let res = install_full_toolchain_job(
+                need_gcc,
+                need_clang_format,
+                &tx,
+                &ctx,
+            );
             let _ = tx.send(Msg::CompilerInstallDone(res));
             ctx.request_repaint();
         });
@@ -1217,11 +1492,24 @@ impl App {
                                 self.ai.models_status = format!("Loaded {} live model(s) from provider.", models.len());
                                 self.ai.fetched_models = models;
                             }
-                            if let Some(first) = self.ai.fetched_models.first() {
-                                if self.ai.config.model.trim().is_empty() {
-                                    self.ai.config.model = first.clone();
-                                    self.save_config();
+                            if !self.ai.fetched_models.is_empty() {
+                                let slot = self
+                                    .ai
+                                    .config
+                                    .effective_provider()
+                                    .unwrap_or(self.ai.config.provider)
+                                    .as_str()
+                                    .to_string();
+                                self.ai
+                                    .config
+                                    .cached_models
+                                    .insert(slot, self.ai.fetched_models.clone());
+                                if let Some(first) = self.ai.fetched_models.first() {
+                                    if self.ai.config.model.trim().is_empty() {
+                                        self.ai.config.model = first.clone();
+                                    }
                                 }
+                                self.save_config();
                             }
                         }
                         Err(e) => {
@@ -1300,6 +1588,9 @@ impl App {
                         self.offline_notice = None;
                     }
                 }
+                Msg::SystemTheme(dark) => {
+                    self.system_is_dark = dark;
+                }
                 Msg::AuthDone(ok) => {
                     self.authorizing = false;
                     let was_interactive = self.gh_auth_interactive;
@@ -1328,15 +1619,21 @@ impl App {
                         Ok(bin_dir) => {
                             self.compilers = detect_compilers();
                             warmup_c_compiler_bg(&self.compilers);
+                            self.clang_format_path = find_clang_format();
+                            self.toolchain_setup_seen = true;
+                            if self.compilers.c.is_some() {
+                                self.toolchain_setup_open = false;
+                            }
+                            self.save_config();
                             self.status = format!(
-                                "MinGW-w64 installed & added to PATH ({})",
+                                "Toolchain ready ({})",
                                 bin_dir.display()
                             );
                         }
                         Err(err) => {
                             self.compiler_install_log
                                 .push_str(&format!("\nError: {err}\n"));
-                            self.status = "MinGW-w64 installation failed — click Agree & Download to retry".into();
+                            self.status = "Toolchain installation failed — click Agree & Download All to retry".into();
                         }
                     }
                 }
@@ -1362,11 +1659,11 @@ impl App {
                             if let Some(clean_err) = err.strip_prefix("UAC_DENIED:") {
                                 self.git_uac_denied = true;
                                 self.git_install_log.push_str(&format!("\n{clean_err}\n"));
-                                self.status = "Windows permission denied — retry or use No-Admin Portable Git".into();
+                                self.status = if cfg!(windows) { "Windows permission denied — retry or use No-Admin Portable Git" } else { "Authorization cancelled — retry or install gcc/git in terminal" }.into();
                             } else {
                                 self.git_uac_denied = true;
                                 self.git_install_log.push_str(&format!("\nError: {err}\n"));
-                                self.status = "Git installation failed — retry or install without admin".into();
+                                self.status = if cfg!(windows) { "Git installation failed — retry or install without admin" } else { "Git installation failed — click Retry Install or install in terminal" }.into();
                             }
                         }
                     }
@@ -1474,18 +1771,14 @@ impl App {
         let bs = char_to_byte(&tab.text, self.ac.prefix_start);
         let be = char_to_byte(&tab.text, self.ac.cursor_idx);
         if bs <= be && be <= tab.text.len() {
-            tab.text.replace_range(bs..be, &item.insert);
+            // Multi-line snippets are already indentation-aligned with exact cursor_back by `c_intellisense`
             let inserted_chars = item.insert.chars().count();
             let mut new_cursor =
                 (self.ac.prefix_start + inserted_chars).saturating_sub(item.cursor_back);
+            tab.text.replace_range(bs..be, &item.insert);
 
             // Auto-add required C header if missing (and never duplicate)
-            let is_c_file = tab
-                .path
-                .extension()
-                .and_then(|e| e.to_str())
-                .map(|e| matches!(e.to_lowercase().as_str(), "c" | "h"))
-                .unwrap_or(false);
+            let is_c_file = is_c_header_or_source(&tab.path);
             if is_c_file {
                 if let Some(hdr) = item.header {
                     let added = ensure_header(&mut tab.text, hdr);
@@ -1502,6 +1795,7 @@ impl App {
             set_editor_cursor(ctx, eid, new_cursor);
         }
         self.ac.open = false;
+                self.ac.show_popup = false;
         self.ac.dismissed_at = None;
     }
 }

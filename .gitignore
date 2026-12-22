@@ -1,17 +1,8 @@
-
-# Ignore all Rust build output
-/target/
-
-# Ignore temporary files
-*.log
-*.tmp
-*.bak
-
-# Ignore IDE settings
-.vscode/
-.idea/
-
-# Ignore sensitive credentials
-.env
-.env.*
-secrets/
+/target
+/dist
+ai_credentials.dat
+*.AppImage
+*.deb
+*.pkg.tar.zst
+*.exe
+*.pdb

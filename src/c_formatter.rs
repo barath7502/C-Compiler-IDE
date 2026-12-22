@@ -896,12 +896,13 @@ impl CFormatter {
             self.at_line_start = false;
         } else {
             self.out.push('\n');
-            // Add a blank line after top-level `typedef struct { ... } Name;` or `struct { ... };`
+            // Add a blank line after top-level `typedef struct { ... } Name;` or `enum/struct { ... };`
             if self.blocks.is_empty()
-                && matches!(
-                    self.prev_prev_sig.as_ref().map(|(k, _)| k),
-                    Some(TokKind::RBrace)
-                )
+                && (matches!(self.prev_sig.as_ref().map(|(k, _)| k), Some(TokKind::RBrace))
+                    || matches!(
+                        self.prev_prev_sig.as_ref().map(|(k, _)| k),
+                        Some(TokKind::RBrace)
+                    ))
                 && self.next_non_comment(idx).is_some()
             {
                 self.out.push('\n');
@@ -1004,8 +1005,14 @@ impl CFormatter {
         self.out.push('(');
         let pkind = self.pending_paren_kind.take().unwrap_or(ParenKind::Normal);
         self.parens.push(pkind);
-        // A `(` cancels a pending struct/enum block (e.g. `struct Node *foo(...)`)
-        self.pending_block_kind = None;
+        // A `(` cancels a pending struct/enum block (e.g. `struct Node *foo(...)`),
+        // but must preserve `BlockKind::Switch` across `switch (expr)`
+        if matches!(
+            self.pending_block_kind,
+            Some(BlockKind::StructOrUnion | BlockKind::Enum)
+        ) {
+            self.pending_block_kind = None;
+        }
         self.at_line_start = false;
         self.line_sig_count += 1;
         self.record_sig(TokKind::LParen, "(".into());

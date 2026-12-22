@@ -1,7 +1,7 @@
 
 #define AppName "C Compiler"
-#define AppVersion "1.0.0"
-#define AppPublisher "BGM Developed"
+#define AppVersion "2.0.0"
+#define AppPublisher "BGM Developer"
 #define AppExeName "rust-ide.exe"
 
 [Setup]

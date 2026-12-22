@@ -10,9 +10,26 @@ enum Kind {
 enum SettingsTab {
     Appearance,
     Editor,
-    Ai,
+    Output,
+    Workspace,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AiSettingsTab {
+    Provider,
+    Models,
+    Automation,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GithubTab {
+    Account,
+    Repositories,
+    Publish,
+    Logs,
+}
+
+#[allow(dead_code)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PublishMode {
     OnlyC,
@@ -20,6 +37,7 @@ enum PublishMode {
     CAndExe,
 }
 
+#[allow(dead_code)]
 impl PublishMode {
     fn label(self) -> &'static str {
         match self {
@@ -46,8 +64,116 @@ impl PublishMode {
     }
 }
 
+#[derive(Clone)]
+struct PublishFileSettings {
+    c_cpp: bool,
+    executables: bool,
+    text_docs: bool,
+    images: bool,
+    videos: bool,
+    pdfs: bool,
+    other_project: bool,
+    custom_exts: String,
+}
+
+impl Default for PublishFileSettings {
+    fn default() -> Self {
+        Self {
+            c_cpp: true,
+            executables: false,
+            text_docs: true,
+            images: true,
+            videos: true,
+            pdfs: true,
+            other_project: true,
+            custom_exts: String::new(),
+        }
+    }
+}
+
+impl PublishFileSettings {
+    fn allowed_extensions(&self) -> Vec<String> {
+        let mut exts: Vec<String> = Vec::new();
+        if self.c_cpp {
+            for e in ["c", "h", "cpp", "hpp", "cc", "cxx", "hh"] {
+                exts.push(e.to_string());
+            }
+        }
+        if self.executables {
+            for e in ["exe", "out", "bin", "dll"] {
+                exts.push(e.to_string());
+            }
+        }
+        if self.text_docs {
+            for e in ["txt", "md", "csv", "json", "xml", "yaml", "yml", "ini", "toml", "log"] {
+                exts.push(e.to_string());
+            }
+        }
+        if self.images {
+            for e in ["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "ico"] {
+                exts.push(e.to_string());
+            }
+        }
+        if self.videos {
+            for e in ["mp4", "mkv", "webm", "mov", "avi"] {
+                exts.push(e.to_string());
+            }
+        }
+        if self.pdfs {
+            exts.push("pdf".to_string());
+        }
+        if self.other_project {
+            for e in ["rs", "py", "js", "ts", "html", "css", "sh", "bat", "ps1", "sql", "zip"] {
+                exts.push(e.to_string());
+            }
+        }
+        for raw in self.custom_exts.split(|c: char| c == ',' || c == ';' || c.is_whitespace()) {
+            let clean = raw.trim().trim_start_matches('.').to_lowercase();
+            if !clean.is_empty() && !exts.contains(&clean) {
+                exts.push(clean);
+            }
+        }
+        exts
+    }
+
+    fn matches_path(&self, path: &Path) -> bool {
+        let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
+            return self.text_docs
+                && path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .map(|n| matches!(n, "Makefile" | "README" | "LICENSE" | "Dockerfile"))
+                    .unwrap_or(false);
+        };
+        let low = ext.to_lowercase();
+        self.allowed_extensions().iter().any(|x| x == &low)
+    }
+
+    fn summary_label(&self) -> String {
+        let mut parts = Vec::new();
+        if self.c_cpp { parts.push("C/C++"); }
+        if self.executables { parts.push("Exe"); }
+        if self.text_docs { parts.push("Text"); }
+        if self.images { parts.push("Img"); }
+        if self.videos { parts.push("Vid"); }
+        if self.pdfs { parts.push("PDF"); }
+        if self.other_project { parts.push("Other"); }
+        if parts.is_empty() && !self.custom_exts.trim().is_empty() {
+            return "Custom".to_string();
+        }
+        if parts.len() >= 4 {
+            "All".to_string()
+        } else if parts.is_empty() {
+            "None".to_string()
+        } else {
+            parts.join("+")
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ThemeMode {
+    System,
     Dark,
     Light,
 }
@@ -55,15 +181,37 @@ enum ThemeMode {
 impl ThemeMode {
     fn as_str(self) -> &'static str {
         match self {
+            Self::System => "system",
             Self::Dark => "dark",
             Self::Light => "light",
         }
     }
     fn from_str(s: &str) -> Self {
-        if s.trim() == "light" {
-            Self::Light
-        } else {
-            Self::Dark
+        match s.trim() {
+            "light" => Self::Light,
+            "dark" => Self::Dark,
+            _ => Self::System,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FormatterMode {
+    BuiltIn,
+    ClangFormat,
+}
+
+impl FormatterMode {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::BuiltIn => "builtin",
+            Self::ClangFormat => "clang-format",
+        }
+    }
+    fn from_str(s: &str) -> Self {
+        match s.trim() {
+            "clang-format" => Self::ClangFormat,
+            _ => Self::BuiltIn,
         }
     }
 }
@@ -197,9 +345,9 @@ enum Msg {
     GitHubRepos(String, Vec<(String, String)>),
     AuthDone(bool),
     InternetStatus(bool),
+    SystemTheme(bool),
     CompilerInstallLog(String),
     CompilerInstallDone(Result<PathBuf, String>),
-    #[allow(dead_code)]
     GitInstallLog(String),
     GitInstallDone(Result<PathBuf, String>),
     AiReply(Result<String, String>),
@@ -245,6 +393,13 @@ enum FileOp {
     Copy(PathBuf),
     Cut(PathBuf),
     Paste(PathBuf),
+    PublishSingle(PathBuf),
+    ToggleNeverPublish(PathBuf),
+    TogglePin(PathBuf),
+    ToggleFilterC,
+    ToggleFilterTxt,
+    ToggleFilterExe,
+    ToggleFilterAll,
 }
 
 enum Dialog {
@@ -271,7 +426,6 @@ struct Finder {
     query: String,
     replace: String,
     case: bool,
-    #[allow(dead_code)]
     cur: Option<usize>,
 }
 
@@ -282,13 +436,59 @@ struct Search<'a> {
     cur: Option<usize>,
 }
 
-struct TreeState {
-    active: Option<PathBuf>,
-    can_paste: bool,
-    sort: FileSort,
+#[derive(Clone, PartialEq, Eq)]
+struct ExplorerFilter {
+    show_c: bool,
+    show_txt: bool,
+    show_exe: bool,
+    show_all: bool,
 }
 
-#[derive(Clone, Copy)]
+impl Default for ExplorerFilter {
+    fn default() -> Self {
+        Self {
+            show_c: true,
+            show_txt: true,
+            show_exe: false,
+            show_all: false,
+        }
+    }
+}
+
+impl ExplorerFilter {
+    fn matches_file(&self, path: &Path) -> bool {
+        if self.show_all {
+            return true;
+        }
+        let ext = file_ext_lower(path);
+        if self.show_c && matches!(ext.as_str(), "c" | "h") {
+            return true;
+        }
+        if self.show_txt && ext == "txt" {
+            return true;
+        }
+        if self.show_exe && matches!(ext.as_str(), "exe" | "out") {
+            return true;
+        }
+        false
+    }
+}
+
+struct TreeState {
+    root: Option<PathBuf>,
+    active: Option<PathBuf>,
+    can_paste: bool,
+    can_publish: bool,
+    publishing: bool,
+    sort: FileSort,
+    never_publish: BTreeSet<String>,
+    pinned_files: BTreeSet<String>,
+    explorer_filter: ExplorerFilter,
+    publish_settings: PublishFileSettings,
+    custom_pinned_bg: Option<[u8; 3]>,
+}
+
+#[derive(Clone, Copy, Debug)]
 enum CompKind {
     Function,
     Snippet,
@@ -296,6 +496,9 @@ enum CompKind {
     Type,
     Header,
     Local,
+    Field,
+    Macro,
+    Constant,
 }
 
 impl CompKind {
@@ -307,6 +510,23 @@ impl CompKind {
             Self::Type => ("t", Color32::from_rgb(86, 182, 194)),
             Self::Header => ("#", Color32::from_rgb(224, 108, 117)),
             Self::Local => ("v", Color32::from_rgb(152, 195, 121)),
+            Self::Field => ("m", Color32::from_rgb(110, 200, 235)),
+            Self::Macro => ("M", Color32::from_rgb(235, 130, 110)),
+            Self::Constant => ("c", Color32::from_rgb(209, 154, 102)),
+        }
+    }
+
+    fn kind_name(self) -> &'static str {
+        match self {
+            Self::Function => "Function",
+            Self::Snippet => "Snippet",
+            Self::Keyword => "Keyword",
+            Self::Type => "Type",
+            Self::Header => "Header",
+            Self::Local => "Variable",
+            Self::Field => "Field",
+            Self::Macro => "Macro",
+            Self::Constant => "Constant",
         }
     }
 }
@@ -315,7 +535,7 @@ impl CompKind {
 struct CompletionItem {
     label: String,
     insert: String,
-    detail: &'static str,
+    detail: String,
     kind: CompKind,
     header: Option<&'static str>,
     cursor_back: usize,
@@ -331,6 +551,7 @@ struct AutoComplete {
     selected: usize,
     popup_pos: Pos2,
     dismissed_at: Option<usize>,
+    show_popup: bool,
 }
 
 #[derive(Default)]
@@ -347,15 +568,25 @@ struct SavedConfig {
     theme: Option<ThemeMode>,
     custom_bg: Option<[u8; 3]>,
     custom_btn: Option<[u8; 3]>,
+    custom_topbar_bg: Option<[u8; 3]>,
+    custom_tabbar_bg: Option<[u8; 3]>,
+    custom_statusbar_bg: Option<[u8; 3]>,
     custom_out_bg: Option<[u8; 3]>,
+    custom_explorer_bg: Option<[u8; 3]>,
+    custom_pinned_bg: Option<[u8; 3]>,
+    custom_editor_bg: Option<[u8; 3]>,
+    custom_ai_bg: Option<[u8; 3]>,
     custom_editor_fg: Option<[u8; 3]>,
     custom_output_fg: Option<[u8; 3]>,
     custom_input_fg: Option<[u8; 3]>,
+    output_blink_cursor: Option<bool>,
     border_mode: Option<BorderEffectMode>,
     border_trigger: Option<BorderTrigger>,
     border_color1: Option<[u8; 3]>,
     border_color2: Option<[u8; 3]>,
     border_color3: Option<[u8; 3]>,
+    border_color4: Option<[u8; 3]>,
+    border_color5: Option<[u8; 3]>,
     border_apply_output: Option<bool>,
     border_apply_chatbox: Option<bool>,
     file_sort: Option<FileSort>,
@@ -367,11 +598,38 @@ struct SavedConfig {
     ai_provider: Option<AiProvider>,
     ai_api_key: String,
     ai_saved_keys: std::collections::BTreeMap<String, String>,
+    ai_cached_models: std::collections::BTreeMap<String, Vec<String>>,
     ai_model: String,
     ai_custom_url: String,
     ai_auto_fill: Option<bool>,
     ai_auto_explain_errors: Option<bool>,
     ai_auto_fix_errors: Option<bool>,
+    pub_c_cpp: Option<bool>,
+    pub_exe: Option<bool>,
+    pub_text: Option<bool>,
+    pub_images: Option<bool>,
+    pub_videos: Option<bool>,
+    pub_pdfs: Option<bool>,
+    pub_other: Option<bool>,
+    pub_custom_exts: String,
+    never_publish: Vec<String>,
+    pinned_files: Vec<String>,
+    exp_show_c: Option<bool>,
+    exp_show_txt: Option<bool>,
+    exp_show_exe: Option<bool>,
+    exp_show_all: Option<bool>,
+    ac_enabled: Option<bool>,
+    ac_ghost_text: Option<bool>,
+    ac_smart_context: Option<bool>,
+    ui_compact: Option<bool>,
+    ui_rounding: Option<f32>,
+    show_line_numbers: Option<bool>,
+    highlight_current_line: Option<bool>,
+    auto_close_pairs: Option<bool>,
+    format_on_save: Option<bool>,
+    formatter_mode: Option<FormatterMode>,
+    tab_size: Option<u8>,
+    toolchain_setup_seen: bool,
 }
 
 // ───────────────────────────── app ─────────────────────────────
@@ -389,14 +647,31 @@ struct App {
     // Settings (theme, typography & tabs)
     settings_open: bool,
     settings_tab: SettingsTab,
+    settings_search: String,
+    ai_settings_open: bool,
+    ai_settings_tab: AiSettingsTab,
+    ai_settings_search: String,
     github_open: bool,
+    github_tab: GithubTab,
+    github_search: String,
     theme: ThemeMode,
+    system_is_dark: bool,
+    ui_compact: bool,
+    ui_rounding: f32,
     custom_bg: Option<[u8; 3]>,
     custom_btn: Option<[u8; 3]>,
+    custom_topbar_bg: Option<[u8; 3]>,
+    custom_tabbar_bg: Option<[u8; 3]>,
+    custom_statusbar_bg: Option<[u8; 3]>,
     custom_out_bg: Option<[u8; 3]>,
+    custom_explorer_bg: Option<[u8; 3]>,
+    custom_pinned_bg: Option<[u8; 3]>,
+    custom_editor_bg: Option<[u8; 3]>,
+    custom_ai_bg: Option<[u8; 3]>,
     custom_editor_fg: Option<[u8; 3]>,
     custom_output_fg: Option<[u8; 3]>,
     custom_input_fg: Option<[u8; 3]>,
+    output_blink_cursor: bool,
     border_cfg: BorderConfig,
     file_sort: FileSort,
     is_online: bool,
@@ -419,6 +694,12 @@ struct App {
     authorizing: bool,
     auto_publish: bool,
     publish_mode: PublishMode,
+    publish_settings: PublishFileSettings,
+    never_publish: BTreeSet<String>,
+    pinned_files: BTreeSet<String>,
+    explorer_filter: ExplorerFilter,
+    select_publish_open: bool,
+    select_publish_files: Vec<(PathBuf, bool)>,
     publish_due: Option<Instant>,
     detected_repos: Vec<PathBuf>,
     remote_repos: Vec<(String, String)>,
@@ -453,8 +734,12 @@ struct App {
     // Universal AI Assistant
     ai: AiState,
 
-    // compulsory C compiler auto-installer
+    // C compiler + toolchain (GCC, clang-format, built-in C IntelliSense & tree-sitter-c)
     compilers: Compilers,
+    clang_format_path: Option<PathBuf>,
+    toolchain_setup_open: bool,
+    toolchain_setup_seen: bool,
+    open_picker_open: bool,
     installing_compiler: bool,
     compiler_install_log: String,
 
@@ -462,7 +747,20 @@ struct App {
     autosave: bool,
     finder: Finder,
     ac: AutoComplete,
+    ac_enabled: bool,
+    ac_ghost_text: bool,
+    ac_smart_context: bool,
+    show_line_numbers: bool,
+    highlight_current_line: bool,
+    auto_close_pairs: bool,
+    format_on_save: bool,
+    formatter_mode: FormatterMode,
+    tab_size: u8,
+    intellisense: c_intellisense::CompletionEngine,
     cursor_ln_col: (usize, usize),
+    diag_cache: Option<(u64, u64, Vec<c_intellisense::DiagnosticHint>)>,
+    splash_started: Instant,
+    splash_done: bool,
     pending_scroll: Option<f32>,
     status: String,
 

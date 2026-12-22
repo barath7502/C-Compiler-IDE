@@ -16,6 +16,7 @@ fn prepend_process_path(dir: &Path) {
     }
 }
 
+#[cfg(windows)]
 fn add_dir_to_user_path(dir: &Path) -> Result<(), String> {
     prepend_process_path(dir);
     if !cfg!(windows) {
@@ -292,6 +293,7 @@ fn git_interactive(
     Some(output)
 }
 
+#[cfg(windows)]
 fn find_mingit_asset_url(json: &str) -> Option<String> {
     let mut rest = json;
     while let Some((url, rem)) = extract_json_str_by_key(rest, "browser_download_url") {
@@ -307,6 +309,7 @@ fn find_mingit_asset_url(json: &str) -> Option<String> {
     None
 }
 
+#[cfg(windows)]
 fn install_portable_git_job(tx: &Sender<Msg>, ctx: &egui::Context) -> Result<PathBuf, String> {
     let install_dir = std::env::var_os("LOCALAPPDATA")
         .or_else(|| std::env::var_os("USERPROFILE"))
@@ -393,9 +396,47 @@ fn install_git_job(
     tx: &Sender<Msg>,
     ctx: &egui::Context,
 ) -> Result<PathBuf, String> {
-    if !cfg!(windows) {
+    #[cfg(target_os = "linux")]
+    {
+        let _ = portable;
+        let Some((args, manual_cmd)) = linux_pkg_install_args("git") else {
+            return Err("No supported package manager found. Please install git manually.".into());
+        };
+        if probe("pkexec").is_none() {
+            return Err(format!("pkexec not found. Run in terminal: {manual_cmd}"));
+        }
+        git_ilog(tx, ctx, format!("Running with pkexec: {manual_cmd}
+"));
+        let out = new_cmd("pkexec")
+            .args(&args)
+            .output()
+            .map_err(|e| format!("Failed to run pkexec: {e}
+Run manually: {manual_cmd}"))?;
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        if !stdout.trim().is_empty() {
+            git_ilog(tx, ctx, format!("{stdout}
+"));
+        }
+        if !out.status.success() {
+            let code = out.status.code().unwrap_or(-1);
+            if code == 126 || code == 127 {
+                return Err(format!("UAC_DENIED: Authorization cancelled. Run manually: {manual_cmd}"));
+            }
+            return Err(format!("Install failed: {stderr}
+Run manually: {manual_cmd}"));
+        }
+        git_ilog(tx, ctx, "Done! Git is installed and ready to use.
+");
+        return Ok(PathBuf::from("/usr/bin"));
+    }
+    #[cfg(all(not(windows), not(target_os = "linux")))]
+    {
+        let _ = portable;
         return Err("Install Git using your operating system package manager.".into());
     }
+    #[cfg(windows)]
+    {
     if portable {
         return install_portable_git_job(tx, ctx);
     }
@@ -482,13 +523,29 @@ fn install_git_job(
                 .into(),
         )
     }
+    }
 }
 
 /// Reads a GitHub credential via Git Credential Manager.
 /// When `interactive` is true, triggers browser OAuth Sign-In with GitHub.
 fn read_gcm_github_token(interactive: bool) -> Option<String> {
-    if read_git_global_config("credential.helper").is_none() {
-        let _ = set_git_global_config("credential.helper", "manager");
+    // On Linux/macOS, prefer an existing GitHub CLI session if available.
+    if !cfg!(windows) && detect_gh_cli() {
+        if let Ok(out) = new_cmd("gh").args(["auth", "token"]).output() {
+            if out.status.success() {
+                let tok = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                if !tok.is_empty() {
+                    return Some(tok);
+                }
+            }
+        }
+    }
+    if cfg!(windows) {
+        if read_git_global_config("credential.helper").is_none() {
+            let _ = set_git_global_config("credential.helper", "manager");
+        }
+    } else if probe("git-credential-manager").is_none() {
+        return None;
     }
     let mut cmd = new_cmd("git");
     cmd.args(["credential", "fill"])
@@ -643,40 +700,23 @@ fn silent_fetch_github_repos_job(
 
     // Path 2: GitHub CLI (`gh`) if installed and already signed in
     if detect_gh_cli() {
-        if let Ok(o) = new_cmd("gh")
-            .args([
-                "repo",
-                "list",
-                "--limit",
-                "100",
-                "--json",
-                "nameWithOwner,url",
-            ])
-            .output()
-        {
-            if o.status.success() {
-                let json = String::from_utf8_lossy(&o.stdout);
-                let mut repos = Vec::new();
-                let mut rest = json.as_ref();
-                while let Some((owner, rem)) = extract_json_str_by_key(rest, "nameWithOwner") {
-                    let (url, next) =
-                        extract_json_str_by_key(rem, "url").unwrap_or((String::new(), rem));
-                    if !owner.is_empty() {
-                        repos.push((owner, url));
+        if let Ok(out) = new_cmd("gh").args(["auth", "token"]).output() {
+            if out.status.success() {
+                let token = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                if !token.is_empty() {
+                    if let Ok((user, repos)) = fetch_github_repos_via_api(&token) {
+                        if manual_trigger {
+                            glog(
+                                tx,
+                                ctx,
+                                format!("Loaded {} repositories for @{user}.\n", repos.len()),
+                            );
+                        }
+                        let _ = tx.send(Msg::GitHubRepos(user, repos));
+                        ctx.request_repaint();
+                        return true;
                     }
-                    if next.len() >= rest.len() {
-                        break;
-                    }
-                    rest = next;
                 }
-                let user = repos
-                    .first()
-                    .and_then(|(n, _)| n.split('/').next())
-                    .unwrap_or("GitHub")
-                    .to_string();
-                let _ = tx.send(Msg::GitHubRepos(user, repos));
-                ctx.request_repaint();
-                return true;
             }
         }
     }
@@ -685,53 +725,216 @@ fn silent_fetch_github_repos_job(
         glog(
             tx,
             ctx,
-            "Not signed in to GitHub yet. Click 'Connect with GitHub' to sign in via browser.\n",
+            "No saved GitHub sign-in found. Click 'Connect with GitHub' to sign in via your browser.\n",
         );
     }
     false
 }
 
-/// Authenticates with GitHub in the user's browser using Git Credential Manager (bundled with Git for Windows),
-/// falling back to `gh auth login --web` if available.
+fn process_gh_login_line(
+    line: &str,
+    tx_l: &Sender<Msg>,
+    ctx_l: &egui::Context,
+    sent_e: &AtomicBool,
+    opened_b: &AtomicBool,
+    stdin_m: &std::sync::Mutex<Option<std::process::ChildStdin>>,
+) {
+    let mut clean = String::with_capacity(line.len());
+    let mut in_esc = false;
+    for ch in line.chars() {
+        if ch == '\x1b' {
+            in_esc = true;
+            continue;
+        }
+        if in_esc {
+            if ch.is_ascii_alphabetic() {
+                in_esc = false;
+            }
+            continue;
+        }
+        if ch != '\r' {
+            clean.push(ch);
+        }
+    }
+    let trimmed = clean.trim();
+    if trimmed.is_empty() {
+        return;
+    }
+    glog(tx_l, ctx_l, format!("{trimmed}\n"));
+
+    // Extract XXXX-XXXX one-time code and copy it to clipboard
+    for word in trimmed.split_whitespace() {
+        let w = word.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '-');
+        if w.len() == 9
+            && w.as_bytes()[4] == b'-'
+            && w.bytes().enumerate().all(|(i, b)| i == 4 || b.is_ascii_alphanumeric())
+        {
+            let _ = new_cmd("wl-copy").arg(w).status();
+            let _ = new_cmd("xclip")
+                .args(["-selection", "clipboard"])
+                .stdin(Stdio::piped())
+                .spawn()
+                .and_then(|mut p| {
+                    if let Some(mut s) = p.stdin.take() {
+                        let _ = s.write_all(w.as_bytes());
+                    }
+                    Ok(())
+                });
+            glog(
+                tx_l,
+                ctx_l,
+                format!("One-time code {w} copied to clipboard — paste it in your browser!\n"),
+            );
+        }
+    }
+
+    // Open browser directly with no terminal popup
+    if cfg!(target_os = "linux")
+        && !opened_b.load(Ordering::Relaxed)
+        && trimmed.contains("https://github.com/login/device")
+    {
+        opened_b.store(true, Ordering::Relaxed);
+        let _ = new_cmd("xdg-open")
+            .arg("https://github.com/login/device")
+            .spawn();
+    }
+
+    // Advance past "Press Enter to open..." inside invisible PTY
+    if !sent_e.load(Ordering::Relaxed)
+        && (trimmed.contains("Press Enter") || trimmed.contains("login/device"))
+    {
+        sent_e.store(true, Ordering::Relaxed);
+        thread::sleep(Duration::from_millis(250));
+        if let Ok(mut guard) = stdin_m.lock() {
+            if let Some(ref mut si) = *guard {
+                let _ = si.write_all(b"\n");
+                let _ = si.flush();
+            }
+        }
+    }
+}
+
+/// Authenticates with GitHub in the user's browser using Git Credential Manager (Windows)
+/// or an invisible GitHub CLI (`gh`) device-flow PTY (Linux, zero terminal popup).
 fn github_browser_auth_job(tx: &Sender<Msg>, ctx: &egui::Context) -> bool {
     if detect_git().is_none() {
         glog(tx, ctx, "Git is required to connect with GitHub.\n");
         return false;
     }
 
-    glog(
-        tx,
-        ctx,
-        "Opening browser for GitHub Sign-In via Git Credential Manager...\n",
-    );
-    if let Some(token) = read_gcm_github_token(true) {
-        match fetch_github_repos_via_api(&token) {
-            Ok((user, repos)) => {
-                glog(
-                    tx,
-                    ctx,
-                    format!("Signed in as @{user} ({} repositories loaded).\n", repos.len()),
-                );
-                let _ = tx.send(Msg::GitHubRepos(user, repos));
-                ctx.request_repaint();
-                return true;
-            }
-            Err(e) => {
-                glog(tx, ctx, format!("{e}\n"));
+    if cfg!(windows) || probe("git-credential-manager").is_some() {
+        glog(
+            tx,
+            ctx,
+            "Opening browser for GitHub Sign-In via Git Credential Manager...\n",
+        );
+        if let Some(token) = read_gcm_github_token(true) {
+            match fetch_github_repos_via_api(&token) {
+                Ok((user, repos)) => {
+                    glog(
+                        tx,
+                        ctx,
+                        format!("Signed in as @{user} ({} repositories loaded).\n", repos.len()),
+                    );
+                    let _ = tx.send(Msg::GitHubRepos(user, repos));
+                    ctx.request_repaint();
+                    return true;
+                }
+                Err(e) => {
+                    glog(tx, ctx, format!("{e}\n"));
+                }
             }
         }
     }
 
     if detect_gh_cli() {
-        glog(tx, ctx, "Trying GitHub CLI browser authentication...\n");
-        if let Ok(status) = new_cmd("gh")
-            .args(["auth", "login", "--web", "--git-protocol", "https"])
-            .status()
-        {
-            if status.success() {
+        // Check if already logged in via `gh`
+        if let Ok(out) = new_cmd("gh").args(["auth", "token"]).output() {
+            if out.status.success() && !String::from_utf8_lossy(&out.stdout).trim().is_empty() {
+                let _ = new_cmd("gh").args(["auth", "setup-git"]).status();
                 return silent_fetch_github_repos_job(true, tx, ctx);
             }
         }
+
+        glog(tx, ctx, "Starting in-app GitHub browser sign-in...\n");
+
+        // On Linux, wrap `gh auth login` in an invisible PTY via `script` so NO terminal window opens.
+        let mut child_opt = if cfg!(target_os = "linux") && probe("script").is_some() {
+            new_cmd("script")
+                .args([
+                    "-qefc",
+                    "gh auth login --web --git-protocol https",
+                    "/dev/null",
+                ])
+                .env("BROWSER", "true")
+                .env("GH_NO_UPDATE_NOTIFIER", "1")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .ok()
+        } else {
+            new_cmd("gh")
+                .args(["auth", "login", "--web", "--git-protocol", "https"])
+                .env("BROWSER", "true")
+                .env("GH_NO_UPDATE_NOTIFIER", "1")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .ok()
+        };
+
+        if let Some(mut child) = child_opt.take() {
+            let stdin_shared = Arc::new(std::sync::Mutex::new(child.stdin.take()));
+            let sent_enter = Arc::new(AtomicBool::new(false));
+            let opened_browser = Arc::new(AtomicBool::new(false));
+
+            let mut handles = Vec::new();
+            if let Some(stdout) = child.stdout.take() {
+                let tx_o = tx.clone();
+                let ctx_o = ctx.clone();
+                let se = Arc::clone(&sent_enter);
+                let ob = Arc::clone(&opened_browser);
+                let sm = Arc::clone(&stdin_shared);
+                handles.push(thread::spawn(move || {
+                    use std::io::{BufRead, BufReader};
+                    for line in BufReader::new(stdout).lines().flatten() {
+                        process_gh_login_line(&line, &tx_o, &ctx_o, &se, &ob, &sm);
+                    }
+                }));
+            }
+            if let Some(stderr) = child.stderr.take() {
+                let tx_e = tx.clone();
+                let ctx_e = ctx.clone();
+                let se = Arc::clone(&sent_enter);
+                let ob = Arc::clone(&opened_browser);
+                let sm = Arc::clone(&stdin_shared);
+                handles.push(thread::spawn(move || {
+                    use std::io::{BufRead, BufReader};
+                    for line in BufReader::new(stderr).lines().flatten() {
+                        process_gh_login_line(&line, &tx_e, &ctx_e, &se, &ob, &sm);
+                    }
+                }));
+            }
+
+            let status = child.wait();
+            for h in handles {
+                let _ = h.join();
+            }
+            if let Ok(st) = status {
+                if st.success() {
+                    let _ = new_cmd("gh").args(["auth", "setup-git"]).status();
+                    return silent_fetch_github_repos_job(true, tx, ctx);
+                }
+            }
+        }
+    } else if !cfg!(windows) {
+        glog(
+            tx,
+            ctx,
+            "On Linux, browser sign-in requires GitHub CLI (gh). Install it with: sudo pacman -S github-cli (CachyOS/Arch) or sudo apt install gh (Ubuntu/Debian), then try again.\n",
+        );
     }
 
     glog(
@@ -742,11 +945,48 @@ fn github_browser_auth_job(tx: &Sender<Msg>, ctx: &egui::Context) -> bool {
     false
 }
 
+fn collect_all_project_files(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(rd) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in rd.flatten() {
+        let p = entry.path();
+        let name = entry.file_name().to_string_lossy().to_string();
+        if matches!(
+            name.as_str(),
+            ".git" | "target" | "node_modules" | ".vscode" | ".idea"
+        ) {
+            continue;
+        }
+        if p.is_dir() {
+            collect_all_project_files(root, &p, out);
+        } else {
+            out.push(p);
+        }
+    }
+}
+
+fn collect_publishable_files(
+    root: &Path,
+    settings: &PublishFileSettings,
+    never_publish: &BTreeSet<String>,
+) -> Vec<PathBuf> {
+    let mut all = Vec::new();
+    collect_all_project_files(root, root, &mut all);
+    all.retain(|p| {
+        settings.matches_path(p) && !is_path_never_publish(never_publish, Some(root), p)
+    });
+    all.sort();
+    all
+}
+
 fn publish_job(
     root: &Path,
     remote_url: &str,
     message: &str,
-    mode: PublishMode,
+    settings: &PublishFileSettings,
+    never_publish: &BTreeSet<String>,
+    specific_files: Option<Vec<PathBuf>>,
     _compilers: &Compilers,
     tx: &Sender<Msg>,
     ctx: &egui::Context,
@@ -801,14 +1041,34 @@ fn publish_job(
             .status();
     }
 
-    let exts: &[&str] = match mode {
-        PublishMode::OnlyC => &["c", "h", "cpp", "hpp", "cc", "cxx"],
-        PublishMode::OnlyExe => &["exe"],
-        PublishMode::CAndExe => &["c", "h", "cpp", "hpp", "cc", "cxx", "exe"],
-    };
+    // First unstage anything currently marked Never Publish so it can NEVER be committed accidentally
+    if !never_publish.is_empty() {
+        let mut all_proj = Vec::new();
+        collect_all_project_files(root, root, &mut all_proj);
+        let excluded_rels: Vec<String> = all_proj
+            .iter()
+            .filter(|p| is_path_never_publish(never_publish, Some(root), p))
+            .filter_map(|p| p.strip_prefix(root).ok())
+            .map(|p| p.to_string_lossy().replace('\\', "/"))
+            .collect();
+        for chunk in excluded_rels.chunks(30) {
+            let mut rst = new_cmd("git");
+            rst.arg("-C").arg(root).args(["reset", "-q", "HEAD", "--"]);
+            for rel in chunk {
+                rst.arg(rel);
+            }
+            let _ = rst.output();
+        }
+    }
 
-    let mut matched_abs: Vec<PathBuf> = Vec::new();
-    collect_files_by_ext(root, exts, &mut matched_abs);
+    let is_specific = specific_files.is_some();
+    let matched_abs: Vec<PathBuf> = match specific_files {
+        Some(list) => list
+            .into_iter()
+            .filter(|p| p.exists() && !is_path_never_publish(never_publish, Some(root), p))
+            .collect(),
+        None => collect_publishable_files(root, settings, never_publish),
+    };
 
     let mut rel_paths: Vec<String> = matched_abs
         .iter()
@@ -816,27 +1076,27 @@ fn publish_job(
         .map(|p| p.to_string_lossy().replace('\\', "/"))
         .collect();
 
-    if let Ok(st_out) = new_cmd("git")
-        .arg("-C")
-        .arg(root)
-        .args(["status", "--porcelain"])
-        .output()
-    {
-        if st_out.status.success() {
-            let text = String::from_utf8_lossy(&st_out.stdout);
-            for line in text.lines() {
-                if line.len() < 4 {
-                    continue;
-                }
-                let code = &line[..2];
-                if code.contains('D') {
-                    let path_part = line[3..].trim().trim_matches('"');
-                    if let Some(ext) = Path::new(path_part)
-                        .extension()
-                        .and_then(|e| e.to_str())
-                    {
-                        let low = ext.to_lowercase();
-                        if exts.iter().any(|x| *x == low) {
+    // Only auto-stage deleted files during Publish All (not single/selected file publish)
+    if !is_specific {
+        if let Ok(st_out) = new_cmd("git")
+            .arg("-C")
+            .arg(root)
+            .args(["status", "--porcelain"])
+            .output()
+        {
+            if st_out.status.success() {
+                let text = String::from_utf8_lossy(&st_out.stdout);
+                for line in text.lines() {
+                    if line.len() < 4 {
+                        continue;
+                    }
+                    let code = &line[..2];
+                    if code.contains('D') {
+                        let path_part = line[3..].trim().trim_matches('"');
+                        let abs_del = root.join(path_part);
+                        if settings.matches_path(&abs_del)
+                            && !is_path_never_publish(never_publish, Some(root), &abs_del)
+                        {
                             rel_paths.push(path_part.replace('\\', "/"));
                         }
                     }
@@ -849,14 +1109,21 @@ fn publish_job(
     rel_paths.dedup();
 
     if rel_paths.is_empty() {
-        let hint = match mode {
-            PublishMode::OnlyExe => {
-                "No .exe files found in this repository. Run your program once to compile an .exe, or switch Upload file type to .c.\n"
-            }
-            _ => "No matching C/C++ files found in this repository to publish.\n",
-        };
-        glog(tx, ctx, hint);
+        glog(
+            tx,
+            ctx,
+            if is_specific {
+                "Selected file(s) are excluded by Never Publish or outside this repository.\n"
+            } else {
+                "No eligible files found to publish (check File Publishing Settings or Never Publish exclusions).\n"
+            },
+        );
         return false;
+    }
+
+    // For specific-file publish, reset index first so unrelated modified files aren't committed
+    if is_specific {
+        let _ = new_cmd("git").arg("-C").arg(root).args(["reset", "-q"]).output();
     }
 
     for chunk in rel_paths.chunks(40) {
@@ -889,7 +1156,7 @@ fn publish_job(
     glog(
         tx,
         ctx,
-        format!("Staged {} {} file(s).\n", rel_paths.len(), mode.label()),
+        format!("Staged {} file(s) for GitHub publish.\n", rel_paths.len()),
     );
 
     let has_staged = new_cmd("git")

@@ -132,119 +132,161 @@ fn blend_rgb(a: [u8; 3], b: [u8; 3], t: f32) -> Color32 {
 
 fn apply_theme_and_ui_fonts(
     ctx: &egui::Context,
-    theme: ThemeMode,
+    is_dark: bool,
     custom_bg: Option<[u8; 3]>,
     custom_btn: Option<[u8; 3]>,
+    ui_compact: bool,
+    ui_rounding: f32,
 ) {
-    let mut visuals = match theme {
-        ThemeMode::Dark => {
-            let mut v = egui::Visuals::dark();
-            v.panel_fill = Color32::from_rgb(20, 23, 31);
-            v.window_fill = Color32::from_rgb(24, 28, 38);
-            v.extreme_bg_color = Color32::from_rgb(14, 17, 23);
-            v.faint_bg_color = Color32::from_rgb(28, 33, 44);
-            v.window_stroke = Stroke::new(1.0_f32, Color32::from_rgb(52, 60, 78));
-            v.window_rounding = egui::Rounding::same(10.0);
-            v.menu_rounding = egui::Rounding::same(8.0);
-            v.selection.bg_fill = Color32::from_rgb(37, 99, 235);
-            v.selection.stroke = Stroke::new(1.0_f32, Color32::from_rgb(147, 197, 253));
-            v.widgets.noninteractive.bg_fill = Color32::from_rgb(24, 28, 38);
-            v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(44, 51, 66));
-            v.widgets.noninteractive.rounding = egui::Rounding::same(6.0);
-            v.widgets.inactive.bg_fill = Color32::from_rgb(34, 40, 54);
-            v.widgets.inactive.weak_bg_fill = Color32::from_rgb(30, 35, 48);
-            v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(52, 60, 78));
-            v.widgets.inactive.rounding = egui::Rounding::same(6.0);
-            v.widgets.hovered.bg_fill = Color32::from_rgb(44, 52, 70);
-            v.widgets.hovered.weak_bg_fill = Color32::from_rgb(40, 47, 64);
-            v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(86, 146, 248));
-            v.widgets.hovered.rounding = egui::Rounding::same(6.0);
-            v.widgets.active.bg_fill = Color32::from_rgb(37, 99, 235);
-            v.widgets.active.rounding = egui::Rounding::same(6.0);
-            v
-        }
-        ThemeMode::Light => {
-            let mut v = egui::Visuals::light();
-            v.panel_fill = Color32::from_rgb(245, 247, 251);
-            v.window_fill = Color32::from_rgb(255, 255, 255);
-            v.extreme_bg_color = Color32::from_rgb(255, 255, 255);
-            v.faint_bg_color = Color32::from_rgb(238, 242, 248);
-            v.window_stroke = Stroke::new(1.0_f32, Color32::from_rgb(206, 214, 228));
-            v.window_rounding = egui::Rounding::same(10.0);
-            v.menu_rounding = egui::Rounding::same(8.0);
-            v.selection.bg_fill = Color32::from_rgb(37, 99, 235);
-            v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(214, 221, 232));
-            v.widgets.noninteractive.rounding = egui::Rounding::same(6.0);
-            v.widgets.inactive.bg_fill = Color32::from_rgb(236, 240, 247);
-            v.widgets.inactive.weak_bg_fill = Color32::from_rgb(241, 245, 250);
-            v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(205, 213, 226));
-            v.widgets.inactive.rounding = egui::Rounding::same(6.0);
-            v.widgets.hovered.bg_fill = Color32::from_rgb(225, 233, 246);
-            v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(59, 130, 246));
-            v.widgets.hovered.rounding = egui::Rounding::same(6.0);
-            v.widgets.active.bg_fill = Color32::from_rgb(37, 99, 235);
-            v.widgets.active.rounding = egui::Rounding::same(6.0);
-            v
-        }
+    let r = ui_rounding.clamp(2.0, 12.0);
+    let win_r = (r + 3.0).clamp(4.0, 14.0);
+    let mut visuals = if is_dark {
+        let mut v = egui::Visuals::dark();
+        v.panel_fill = Color32::from_rgb(20, 24, 33);
+        v.window_fill = Color32::from_rgb(24, 29, 40);
+        v.extreme_bg_color = Color32::from_rgb(13, 17, 23);
+        v.faint_bg_color = Color32::from_rgb(27, 33, 45);
+        v.window_stroke = Stroke::new(1.0_f32, Color32::from_rgb(48, 57, 74));
+        v.window_rounding = egui::Rounding::same(win_r);
+        v.menu_rounding = egui::Rounding::same((r + 2.0).clamp(4.0, 12.0));
+        v.selection.bg_fill = Color32::from_rgb(42, 92, 176);
+        v.selection.stroke = Stroke::new(1.0_f32, Color32::from_rgb(226, 238, 255));
+        v.hyperlink_color = Color32::from_rgb(108, 178, 255);
+        v.widgets.noninteractive.bg_fill = Color32::from_rgb(24, 29, 40);
+        v.widgets.noninteractive.weak_bg_fill = Color32::from_rgb(20, 24, 33);
+        v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(44, 52, 68));
+        v.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(218, 226, 238));
+        v.widgets.noninteractive.rounding = egui::Rounding::same(r);
+        v.widgets.inactive.bg_fill = Color32::from_rgb(33, 39, 53);
+        v.widgets.inactive.weak_bg_fill = Color32::from_rgb(28, 34, 46);
+        v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(52, 61, 80));
+        v.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(228, 235, 246));
+        v.widgets.inactive.rounding = egui::Rounding::same(r);
+        v.widgets.hovered.bg_fill = Color32::from_rgb(43, 52, 70);
+        v.widgets.hovered.weak_bg_fill = Color32::from_rgb(38, 46, 62);
+        v.widgets.hovered.bg_stroke = Stroke::new(1.1_f32, Color32::from_rgb(92, 152, 248));
+        v.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
+        v.widgets.hovered.rounding = egui::Rounding::same(r);
+        v.widgets.active.bg_fill = Color32::from_rgb(46, 125, 225);
+        v.widgets.active.weak_bg_fill = Color32::from_rgb(46, 125, 225);
+        v.widgets.active.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
+        v.widgets.active.rounding = egui::Rounding::same(r);
+        v.widgets.open.bg_fill = Color32::from_rgb(38, 46, 62);
+        v.widgets.open.bg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(76, 134, 232));
+        v.widgets.open.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
+        v.widgets.open.rounding = egui::Rounding::same(r);
+        v
+    } else {
+        // Studio-grade Light Mode (VS Code Light+ / GitHub Light inspired crisp contrast)
+        let mut v = egui::Visuals::light();
+        v.panel_fill = Color32::from_rgb(243, 246, 250);
+        v.window_fill = Color32::from_rgb(252, 253, 255);
+        v.extreme_bg_color = Color32::from_rgb(255, 255, 255);
+        v.faint_bg_color = Color32::from_rgb(236, 241, 248);
+        v.window_stroke = Stroke::new(1.0_f32, Color32::from_rgb(198, 208, 224));
+        v.window_rounding = egui::Rounding::same(win_r);
+        v.menu_rounding = egui::Rounding::same((r + 2.0).clamp(4.0, 12.0));
+        // Soft sky-blue selection with crisp dark ink so selected code & text stay 100% legible
+        v.selection.bg_fill = Color32::from_rgb(191, 219, 254);
+        v.selection.stroke = Stroke::new(1.0_f32, Color32::from_rgb(15, 23, 42));
+        v.hyperlink_color = Color32::from_rgb(29, 78, 216);
+        v.widgets.noninteractive.bg_fill = Color32::from_rgb(246, 248, 252);
+        v.widgets.noninteractive.weak_bg_fill = Color32::from_rgb(243, 246, 250);
+        v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(209, 217, 229));
+        v.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(30, 41, 59));
+        v.widgets.noninteractive.rounding = egui::Rounding::same(r);
+        // Elevated crisp white idle buttons with clean slate borders & dark ink
+        v.widgets.inactive.bg_fill = Color32::from_rgb(255, 255, 255);
+        v.widgets.inactive.weak_bg_fill = Color32::from_rgb(248, 250, 253);
+        v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(201, 210, 224));
+        v.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(24, 34, 48));
+        v.widgets.inactive.rounding = egui::Rounding::same(r);
+        v.widgets.hovered.bg_fill = Color32::from_rgb(236, 243, 254);
+        v.widgets.hovered.weak_bg_fill = Color32::from_rgb(239, 245, 254);
+        v.widgets.hovered.bg_stroke = Stroke::new(1.1_f32, Color32::from_rgb(59, 130, 246));
+        v.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(15, 23, 42));
+        v.widgets.hovered.rounding = egui::Rounding::same(r);
+        v.widgets.active.bg_fill = Color32::from_rgb(37, 99, 235);
+        v.widgets.active.weak_bg_fill = Color32::from_rgb(37, 99, 235);
+        v.widgets.active.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
+        v.widgets.active.rounding = egui::Rounding::same(r);
+        v.widgets.open.bg_fill = Color32::from_rgb(236, 243, 254);
+        v.widgets.open.bg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(59, 130, 246));
+        v.widgets.open.fg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(15, 23, 42));
+        v.widgets.open.rounding = egui::Rounding::same(r);
+        v
     };
-    if let Some([r, g, b]) = custom_bg {
-        let base = Color32::from_rgb(r, g, b);
-        let luma = 0.299 * r as f32 + 0.587 * g as f32 + 0.114 * b as f32;
+    if let Some([r_c, g_c, b_c]) = custom_bg {
+        let base = Color32::from_rgb(r_c, g_c, b_c);
+        let luma = 0.299 * r_c as f32 + 0.587 * g_c as f32 + 0.114 * b_c as f32;
         visuals.panel_fill = base;
         visuals.window_fill = base;
         visuals.extreme_bg_color = if luma < 128.0 {
-            Color32::from_rgb(r.saturating_sub(6), g.saturating_sub(6), b.saturating_sub(6))
+            Color32::from_rgb(r_c.saturating_sub(6), g_c.saturating_sub(6), b_c.saturating_sub(6))
         } else {
             Color32::from_rgb(
-                r.saturating_add(6),
-                g.saturating_add(6),
-                b.saturating_add(6),
+                r_c.saturating_add(6),
+                g_c.saturating_add(6),
+                b_c.saturating_add(6),
             )
         };
     }
     if let Some(btn_rgb) = custom_btn {
         let accent = Color32::from_rgb(btn_rgb[0], btn_rgb[1], btn_rgb[2]);
         let fg = contrast_fg(accent);
-        visuals.selection.bg_fill = accent;
-        visuals.selection.stroke = Stroke::new(1.0_f32, fg);
+        if is_dark {
+            visuals.selection.bg_fill = blend_rgb([20, 24, 33], btn_rgb, 0.55);
+            visuals.selection.stroke = Stroke::new(1.0_f32, Color32::WHITE);
+        } else {
+            visuals.selection.bg_fill = blend_rgb([255, 255, 255], btn_rgb, 0.24);
+            visuals.selection.stroke = Stroke::new(1.0_f32, Color32::from_rgb(15, 23, 42));
+        }
         visuals.widgets.active.bg_fill = accent;
         visuals.widgets.active.weak_bg_fill = accent;
         visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, fg);
-        let base_surface = match theme {
-            ThemeMode::Dark => [26, 31, 42],
-            ThemeMode::Light => [242, 245, 250],
-        };
-        let idle_fill = blend_rgb(
-            base_surface,
-            btn_rgb,
-            if matches!(theme, ThemeMode::Dark) { 0.36 } else { 0.22 },
-        );
-        let hover_fill = blend_rgb(
-            base_surface,
-            btn_rgb,
-            if matches!(theme, ThemeMode::Dark) { 0.56 } else { 0.36 },
-        );
+        let base_surface = if is_dark { [33, 39, 53] } else { [255, 255, 255] };
+        let idle_fill = blend_rgb(base_surface, btn_rgb, if is_dark { 0.06 } else { 0.02 });
+        let hover_fill = blend_rgb(base_surface, btn_rgb, if is_dark { 0.22 } else { 0.11 });
         visuals.widgets.inactive.bg_fill = idle_fill;
-        visuals.widgets.inactive.weak_bg_fill = idle_fill;
-        visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, blend_rgb(base_surface, btn_rgb, 0.55));
+        visuals.widgets.inactive.weak_bg_fill = if is_dark {
+            blend_rgb([28, 34, 46], btn_rgb, 0.04)
+        } else {
+            Color32::from_rgb(248, 250, 253)
+        };
+        visuals.widgets.inactive.bg_stroke = Stroke::new(
+            1.0_f32,
+            if is_dark {
+                blend_rgb([52, 61, 80], btn_rgb, 0.20)
+            } else {
+                Color32::from_rgb(201, 210, 224)
+            },
+        );
         visuals.widgets.hovered.bg_fill = hover_fill;
         visuals.widgets.hovered.weak_bg_fill = hover_fill;
-        visuals.widgets.hovered.bg_stroke = Stroke::new(1.2_f32, accent);
+        visuals.widgets.hovered.bg_stroke = Stroke::new(1.15_f32, accent);
     }
     ctx.set_visuals(visuals);
     let mut style = (*ctx.style()).clone();
-    style.spacing.item_spacing = vec2(7.0, 6.0);
-    style.spacing.button_padding = vec2(9.0, 4.5);
-    style.spacing.window_margin = Margin::same(14.0);
+    style.interaction.selectable_labels = false;
+    style.spacing.scroll = egui::style::ScrollStyle::thin();
+    if ui_compact {
+        style.spacing.item_spacing = vec2(5.0, 4.0);
+        style.spacing.button_padding = vec2(7.0, 3.0);
+        style.spacing.window_margin = Margin::same(10.0);
+    } else {
+        style.spacing.item_spacing = vec2(7.0, 6.0);
+        style.spacing.button_padding = vec2(9.0, 4.5);
+        style.spacing.window_margin = Margin::same(14.0);
+    }
     style
         .text_styles
-        .insert(egui::TextStyle::Body, FontId::proportional(14.0));
+        .insert(egui::TextStyle::Body, FontId::proportional(if ui_compact { 13.2 } else { 14.0 }));
     style
         .text_styles
-        .insert(egui::TextStyle::Button, FontId::proportional(13.5));
+        .insert(egui::TextStyle::Button, FontId::proportional(if ui_compact { 12.8 } else { 13.5 }));
     style
         .text_styles
-        .insert(egui::TextStyle::Small, FontId::proportional(12.0));
+        .insert(egui::TextStyle::Small, FontId::proportional(if ui_compact { 11.4 } else { 12.0 }));
     ctx.set_style(style);
 }
 
@@ -435,14 +477,15 @@ fn draw_explorer_icon_btn(
 
 // ───────────────────────────── Logo & Icon ("C") ─────────────────────────────
 
-fn draw_c_logo(ui: &mut egui::Ui, size: f32) {
-    let (rect, _) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
-    let p = ui.painter();
-    let c = rect.center();
+fn draw_c_logo_at(p: &egui::Painter, c: Pos2, size: f32, alpha: f32) {
+    let a = alpha.clamp(0.0, 1.0);
+    let col = |r: u8, g: u8, b: u8, base_a: u8| -> Color32 {
+        Color32::from_rgba_unmultiplied(r, g, b, ((base_a as f32) * a).round() as u8)
+    };
     let r = size * 0.48;
 
     // Night / Moon half: deep cosmic midnight indigo
-    p.circle_filled(c, r, Color32::from_rgb(18, 25, 58));
+    p.circle_filled(c, r, col(18, 25, 58, 255));
 
     // Day / Sun half: warm golden-amber diagonal semicircle (strictly convex)
     let sun_start_deg: f32 = -62.0;
@@ -456,7 +499,7 @@ fn draw_c_logo(ui: &mut egui::Ui, size: f32) {
         .collect();
     p.add(egui::Shape::convex_polygon(
         sun_half,
-        Color32::from_rgb(245, 142, 34),
+        col(245, 142, 34, 255),
         Stroke::NONE,
     ));
 
@@ -464,27 +507,23 @@ fn draw_c_logo(ui: &mut egui::Ui, size: f32) {
     p.circle_filled(
         c + vec2(r * 0.28, -r * 0.08),
         r * 0.42,
-        Color32::from_rgba_unmultiplied(255, 214, 74, 155),
+        col(255, 214, 74, 155),
     );
 
     // Subtle twilight sheen + two tiny silver stars on the moon half
     p.circle_filled(
         c + vec2(-r * 0.56, -r * 0.36),
         (size * 0.045).max(1.0),
-        Color32::from_rgb(225, 236, 255),
+        col(225, 236, 255, 255),
     );
     p.circle_filled(
         c + vec2(-r * 0.50, r * 0.44),
         (size * 0.035).max(0.9),
-        Color32::from_rgb(185, 205, 255),
+        col(185, 205, 255, 255),
     );
 
     // Luminous golden-moon outer rim
-    p.circle_stroke(
-        c,
-        r,
-        Stroke::new(1.2_f32, Color32::from_rgb(252, 200, 92)),
-    );
+    p.circle_stroke(c, r, Stroke::new((size * 0.045).clamp(1.2_f32, 2.4_f32), col(252, 200, 92, 255)));
 
     // Bold geometric 'C' crescent arc with subtle contrast shadow
     let arc_r = r * 0.54;
@@ -502,7 +541,7 @@ fn draw_c_logo(ui: &mut egui::Ui, size: f32) {
         .collect();
     p.add(egui::Shape::line(
         shadow_pts,
-        Stroke::new(stroke_w, Color32::from_rgba_unmultiplied(10, 14, 34, 150)),
+        Stroke::new(stroke_w, col(10, 14, 34, 150)),
     ));
 
     let pts: Vec<Pos2> = (0..=steps)
@@ -514,15 +553,20 @@ fn draw_c_logo(ui: &mut egui::Ui, size: f32) {
         .collect();
     p.add(egui::Shape::line(
         pts,
-        Stroke::new(stroke_w, Color32::from_rgb(255, 250, 236)),
+        Stroke::new(stroke_w, col(255, 250, 236, 255)),
     ));
 
     // Tiny radiant sun orb tucked in the C opening
     p.circle_filled(
         c + vec2(arc_r * 0.72, 0.0),
         (size * 0.085).max(2.0),
-        Color32::from_rgb(255, 232, 128),
+        col(255, 232, 128, 255),
     );
+}
+
+fn draw_c_logo(ui: &mut egui::Ui, size: f32) {
+    let (rect, _) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
+    draw_c_logo_at(ui.painter(), rect.center(), size, 1.0);
 }
 
 /// Blood Moon 64x64 RGBA icon for the Windows desktop shortcut, taskbar & title bar.
@@ -607,6 +651,147 @@ fn make_c_icon() -> egui::IconData {
 }
 
 /// Writes the 64x64 Blood Moon icon as a valid Windows .ico file and updates any Desktop shortcut.
+/// Locate `assets/icon.ico` relative to the current working directory or executable.
+fn find_assets_ico() -> Option<PathBuf> {
+    let candidates = [
+        Some(PathBuf::from("assets").join("icon.ico")),
+        std::env::current_exe().ok().and_then(|exe| {
+            exe.parent().map(|d| d.join("assets").join("icon.ico"))
+        }),
+        std::env::current_exe().ok().and_then(|exe| {
+            exe.parent()
+                .and_then(|d| d.parent())
+                .and_then(|d| d.parent())
+                .map(|d| d.join("assets").join("icon.ico"))
+        }),
+    ];
+    for c in candidates.into_iter().flatten() {
+        if c.exists() {
+            return Some(c);
+        }
+    }
+    None
+}
+
+/// Minimal pure-Rust `.ico` loader (supports uncompressed 32-bit BGRA BMP entries).
+fn load_assets_icon() -> Option<egui::IconData> {
+    let path = find_assets_ico()?;
+    let data = fs::read(&path).ok()?;
+    if data.len() < 22 {
+        return None;
+    }
+    let reserved = u16::from_le_bytes([data[0], data[1]]);
+    let img_type = u16::from_le_bytes([data[2], data[3]]);
+    let count = u16::from_le_bytes([data[4], data[5]]) as usize;
+    if reserved != 0 || img_type != 1 || count == 0 || data.len() < 6 + count * 16 {
+        return load_icon_via_converter(&path);
+    }
+
+    // Pick the largest uncompressed 32-bit BMP entry (skip PNG-compressed frames).
+    let mut best: Option<(u32, u32, usize, usize)> = None;
+    for i in 0..count {
+        let base = 6 + i * 16;
+        let w = if data[base] == 0 { 256u32 } else { data[base] as u32 };
+        let h = if data[base + 1] == 0 { 256u32 } else { data[base + 1] as u32 };
+        let bytes_in_res = u32::from_le_bytes([data[base + 8], data[base + 9], data[base + 10], data[base + 11]]) as usize;
+        let offset = u32::from_le_bytes([data[base + 12], data[base + 13], data[base + 14], data[base + 15]]) as usize;
+        if offset + bytes_in_res > data.len() || bytes_in_res < 40 {
+            continue;
+        }
+        // Skip PNG signature
+        if data[offset..].starts_with(b"\x89PNG") {
+            continue;
+        }
+        let header_size = u32::from_le_bytes([data[offset], data[offset + 1], data[offset + 2], data[offset + 3]]) as usize;
+        let bpp = u16::from_le_bytes([data[offset + 14], data[offset + 15]]);
+        let compression = u32::from_le_bytes([data[offset + 16], data[offset + 17], data[offset + 18], data[offset + 19]]);
+        if header_size < 40 || bpp != 32 || compression != 0 {
+            continue;
+        }
+        let pixel_off = offset + header_size;
+        let needed = (w * h * 4) as usize;
+        if pixel_off + needed > data.len() {
+            continue;
+        }
+        let replace = match best {
+            None => true,
+            Some((bw, bh, _, _)) => w * h > bw * bh,
+        };
+        if replace {
+            best = Some((w, h, pixel_off, needed));
+        }
+    }
+
+    let (w, h, pixel_off, needed) = match best {
+        Some(v) => v,
+        None => return load_icon_via_converter(&path),
+    };
+    let mut rgba = vec![0u8; needed];
+    for y in 0..h as usize {
+        let src_y = h as usize - 1 - y;
+        for x in 0..w as usize {
+            let si = pixel_off + (src_y * w as usize + x) * 4;
+            let di = (y * w as usize + x) * 4;
+            rgba[di] = data[si + 2];     // R
+            rgba[di + 1] = data[si + 1]; // G
+            rgba[di + 2] = data[si];     // B
+            rgba[di + 3] = data[si + 3]; // A
+        }
+    }
+    Some(egui::IconData { rgba, width: w, height: h })
+}
+
+/// Converts any `.ico` (including PNG-compressed 256x256 `.ico`) or `.png` to raw 128x128 RGBA bytes on Linux/macOS.
+fn load_icon_via_converter(path: &Path) -> Option<egui::IconData> {
+    #[cfg(unix)]
+    {
+        let out_raw = std::env::temp_dir().join("c_compiler_ide_icon_128.rgba");
+        let size = 128u32;
+        let expected = (size * size * 4) as usize;
+        let src = path.to_string_lossy().to_string();
+        let dst = format!("rgba:{}", out_raw.display());
+        let ok = new_cmd("magick")
+            .args([&format!("{src}[0]"), "-resize", "128x128!", "-depth", "8", &dst])
+            .status()
+            .map(|st| st.success())
+            .unwrap_or(false)
+            || new_cmd("convert")
+                .args([&format!("{src}[0]"), "-resize", "128x128!", "-depth", "8", &dst])
+                .status()
+                .map(|st| st.success())
+                .unwrap_or(false)
+            || new_cmd("ffmpeg")
+                .args(["-y", "-i", &src, "-vf", "scale=128:128", "-f", "rawvideo", "-pix_fmt", "rgba", &out_raw.to_string_lossy()])
+                .status()
+                .map(|st| st.success())
+                .unwrap_or(false)
+            || new_cmd("python3")
+                .args([
+                    "-c",
+                    "import sys; from PIL import Image; open(sys.argv[2],'wb').write(Image.open(sys.argv[1]).convert('RGBA').resize((128,128)).tobytes())",
+                    &src,
+                    &out_raw.to_string_lossy(),
+                ])
+                .status()
+                .map(|st| st.success())
+                .unwrap_or(false);
+        if ok {
+            if let Ok(bytes) = fs::read(&out_raw) {
+                if bytes.len() == expected {
+                    return Some(egui::IconData {
+                        rgba: bytes,
+                        width: size,
+                        height: size,
+                    });
+                }
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+    None
+}
+
 fn ensure_blood_moon_desktop_icon(icon: &egui::IconData) {
     #[cfg(windows)]
     {
@@ -682,7 +867,47 @@ fn ensure_blood_moon_desktop_icon(icon: &egui::IconData) {
                 .output();
         }
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        let _ = icon;
+        let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
+            return;
+        };
+        const EMBEDDED_ICON_PNG: &[u8] = include_bytes!("../assets/icon.png");
+        let apps_dir = home.join(".local/share/applications");
+        let hicolor_dir = home.join(".local/share/icons/hicolor/256x256/apps");
+        let pixmaps_dir = home.join(".local/share/pixmaps");
+        let _ = fs::create_dir_all(&apps_dir);
+        let _ = fs::create_dir_all(&hicolor_dir);
+        let _ = fs::create_dir_all(&pixmaps_dir);
+        let png_dest = hicolor_dir.join("c-compiler-ide.png");
+        let pixmap_dest = pixmaps_dir.join("c-compiler-ide.png");
+
+        let _ = fs::write(&png_dest, EMBEDDED_ICON_PNG);
+        let _ = fs::write(&pixmap_dest, EMBEDDED_ICON_PNG);
+
+        if let Ok(exe) = std::env::current_exe() {
+            let desktop = format!(
+                "[Desktop Entry]\nType=Application\nName=C Compiler IDE\nGenericName=C IDE\nComment=Lightweight native Rust C Compiler IDE\nExec={}\nIcon={}\nTerminal=false\nCategories=Development;IDE;TextEditor;\nStartupWMClass=c-compiler-ide\n",
+                exe.display(),
+                png_dest.display()
+            );
+            let desktop_path = apps_dir.join("c-compiler-ide.desktop");
+            let _ = fs::write(&desktop_path, &desktop);
+            let desktop_dir = home.join("Desktop");
+            if desktop_dir.is_dir() {
+                let _ = fs::write(desktop_dir.join("c-compiler-ide.desktop"), &desktop);
+            }
+            let _ = new_cmd("gtk-update-icon-cache")
+                .args(["-f", "-t", &home.join(".local/share/icons/hicolor").to_string_lossy()])
+                .status();
+            let _ = new_cmd("update-desktop-database")
+                .arg(&apps_dir)
+                .status();
+            let _ = new_cmd("kbuildsycoca6").arg("--noincremental").status();
+        }
+    }
+    #[cfg(all(not(windows), not(target_os = "linux")))]
     let _ = icon;
 }
 
@@ -723,7 +948,10 @@ fn handle_auto_pairs_and_indent(
     c_idx: usize,
     ctx: &egui::Context,
     eid: egui::Id,
+    auto_close_pairs: bool,
+    tab_size: u8,
 ) -> usize {
+    let tab_spaces = " ".repeat(tab_size.clamp(2, 8) as usize);
     let prev_chars: Vec<char> = tab.prev_text.chars().collect();
     let cur_chars: Vec<char> = tab.text.chars().collect();
 
@@ -755,16 +983,16 @@ fn handle_auto_pairs_and_indent(
 
                 if ends_with_brace && next_ch == Some('}') {
                     // Expand `{|}` into a cleanly indented block
-                    let insert = format!("{indent}    \n{indent}");
+                    let insert = format!("{indent}{tab_spaces}\n{indent}");
                     let b = char_to_byte(&tab.text, c_idx);
                     tab.text.insert_str(b, &insert);
-                    let new_c = c_idx + indent.chars().count() + 4;
+                    let new_c = c_idx + indent.chars().count() + tab_spaces.len();
                     set_editor_cursor(ctx, eid, new_c);
                     return new_c;
                 } else if ends_with_brace || !indent.is_empty() {
                     let mut insert = indent;
                     if ends_with_brace {
-                        insert.push_str("    ");
+                        insert.push_str(&tab_spaces);
                     }
                     let added = insert.chars().count();
                     let b = char_to_byte(&tab.text, c_idx);
@@ -774,7 +1002,7 @@ fn handle_auto_pairs_and_indent(
                     return new_c;
                 }
             }
-            '(' | '{' | '[' => {
+            '(' | '{' | '[' if auto_close_pairs => {
                 let closer = match ch {
                     '(' => ')',
                     '{' => '}',
@@ -787,12 +1015,7 @@ fn handle_auto_pairs_and_indent(
 
                 // If user typed `(` right after a standard C function like `abs(`, auto-add its header!
                 if ch == '(' {
-                    let is_c_file = tab
-                        .path
-                        .extension()
-                        .and_then(|e| e.to_str())
-                        .map(|e| matches!(e.to_lowercase().as_str(), "c" | "h"))
-                        .unwrap_or(false);
+                    let is_c_file = is_c_header_or_source(&tab.path);
                     if is_c_file {
                         let mut ws = c_idx - 1;
                         while ws > 0
@@ -812,7 +1035,7 @@ fn handle_auto_pairs_and_indent(
                 set_editor_cursor(ctx, eid, final_c);
                 return final_c;
             }
-            '"' | '\'' => {
+            '"' | '\'' if auto_close_pairs => {
                 if next_ch == Some(ch) {
                     let bs = char_to_byte(&tab.text, c_idx);
                     let be = char_to_byte(&tab.text, c_idx + 1);
@@ -883,36 +1106,67 @@ fn parse_gcc_error_line(stderr: &str) -> Option<usize> {
 
 // ───────────────────────────── Autocomplete engine ─────────────────────────────
 
-fn extract_token_prefix(text: &str, cursor_char: usize) -> Option<(usize, String)> {
-    let chars: Vec<char> = text.chars().collect();
-    if cursor_char == 0 || cursor_char > chars.len() {
+fn extract_token_prefix(
+    text: &str,
+    cursor_char: usize,
+    manual_trigger: bool,
+) -> Option<(usize, String)> {
+    use c_intellisense::CursorContext;
+    let total_chars = text.chars().count();
+    if cursor_char > total_chars {
         return None;
     }
-    if let Some(&next) = chars.get(cursor_char) {
-        if next.is_alphanumeric() || next == '_' {
-            return None;
-        }
-    }
-    let mut start = cursor_char;
-    while start > 0 {
-        let ch = chars[start - 1];
-        if ch.is_alphanumeric() || ch == '_' || ch == '#' {
-            start -= 1;
-            if ch == '#' {
-                break;
+    // Never pop up mid-identifier when typing before existing word characters
+    if !manual_trigger {
+        if let Some(next) = text.chars().nth(cursor_char) {
+            if next.is_alphanumeric() || next == '_' {
+                return None;
             }
-        } else {
-            break;
         }
     }
-    if start == cursor_char {
-        return None;
+
+    match c_intellisense::classify_cursor_context(text, cursor_char) {
+        CursorContext::InsideComment | CursorContext::InsideCharLiteral => None,
+        CursorContext::InsideString {
+            in_format_fn,
+            after_percent,
+            after_backslash,
+            ..
+        } => {
+            if (in_format_fn && after_percent) || after_backslash {
+                // `CompletionEngine` emits only the remaining tail for format/escape specs
+                Some((cursor_char, String::new()))
+            } else {
+                None
+            }
+        }
+        CursorContext::PreprocessorDirective { prefix } => {
+            let pchars = prefix.chars().count();
+            let before = cursor_char.saturating_sub(pchars);
+            let start = if before > 0 && text.chars().nth(before - 1) == Some('#') {
+                before - 1
+            } else {
+                before
+            };
+            Some((start, format!("#{prefix}")))
+        }
+        CursorContext::IncludeHeader { prefix, .. }
+        | CursorContext::MemberAccess { prefix, .. }
+        | CursorContext::TagPosition { prefix, .. } => {
+            let start = cursor_char.saturating_sub(prefix.chars().count());
+            Some((start, prefix))
+        }
+        CursorContext::CallArgument { prefix, .. } | CursorContext::Normal { prefix, .. } => {
+            if prefix.is_empty() && !manual_trigger {
+                return None;
+            }
+            if !prefix.is_empty() && prefix.chars().all(|c| c.is_ascii_digit()) {
+                return None;
+            }
+            let start = cursor_char.saturating_sub(prefix.chars().count());
+            Some((start, prefix))
+        }
     }
-    let prefix: String = chars[start..cursor_char].iter().collect();
-    if prefix.chars().all(|c| c.is_ascii_digit()) {
-        return None;
-    }
-    Some((start, prefix))
 }
 
 fn cursor_line_col(text: &str, cursor_char: usize) -> (usize, usize) {
@@ -961,233 +1215,76 @@ fn ensure_header(src: &mut String, header: &str) -> usize {
 }
 
 fn header_for_c_symbol(sym: &str) -> Option<&'static str> {
-    match sym {
-        "printf" | "scanf" | "fprintf" | "fscanf" | "sprintf" | "snprintf" | "puts" | "fgets"
-        | "getchar" | "putchar" | "fopen" | "fclose" | "fread" | "fwrite" | "FILE" => {
-            Some("<stdio.h>")
+    c_intellisense::C_STD_CATALOG
+        .iter()
+        .find(|s| s.name == sym)
+        .map(|s| s.header)
+}
+
+fn symbol_kind_to_comp(kind: c_intellisense::CSymbolKind) -> CompKind {
+    use c_intellisense::CSymbolKind;
+    match kind {
+        CSymbolKind::Function => CompKind::Function,
+        CSymbolKind::Snippet => CompKind::Snippet,
+        CSymbolKind::Keyword => CompKind::Keyword,
+        CSymbolKind::Struct
+        | CSymbolKind::Union
+        | CSymbolKind::Enum
+        | CSymbolKind::Typedef => CompKind::Type,
+        CSymbolKind::Header | CSymbolKind::Preprocessor => CompKind::Header,
+        CSymbolKind::Field => CompKind::Field,
+        CSymbolKind::Macro => CompKind::Macro,
+        CSymbolKind::Constant | CSymbolKind::EnumMember | CSymbolKind::FormatSpec => {
+            CompKind::Constant
         }
-        "abs" | "labs" | "llabs" | "malloc" | "calloc" | "realloc" | "free" | "atoi" | "atof"
-        | "atol" | "rand" | "srand" | "exit" | "qsort" | "system" => Some("<stdlib.h>"),
-        "sqrt" | "pow" | "fabs" | "ceil" | "floor" | "round" | "sin" | "cos" | "tan" | "log"
-        | "log10" | "exp" | "fmod" => Some("<math.h>"),
-        "strlen" | "strcpy" | "strncpy" | "strcat" | "strncat" | "strcmp" | "strncmp"
-        | "strchr" | "strstr" | "memset" | "memcpy" | "memmove" => Some("<string.h>"),
-        "isalpha" | "isdigit" | "isalnum" | "isspace" | "isupper" | "islower" | "toupper"
-        | "tolower" => Some("<ctype.h>"),
-        "bool" | "true" | "false" => Some("<stdbool.h>"),
-        "INT_MAX" | "INT_MIN" | "LONG_MAX" | "LONG_MIN" => Some("<limits.h>"),
-        "time" | "clock" => Some("<time.h>"),
-        _ => None,
+        CSymbolKind::Variable | CSymbolKind::Parameter => CompKind::Local,
     }
 }
 
-fn c_snippets() -> Vec<CompletionItem> {
-    use CompKind::*;
-    let raw: &[(&str, &str, &str, CompKind, Option<&str>, usize)] = &[
-        ("#include <stdio.h>", "#include <stdio.h>\n", "Standard I/O", Header, None, 0),
-        ("#include <stdlib.h>", "#include <stdlib.h>\n", "General Utilities", Header, None, 0),
-        ("#include <string.h>", "#include <string.h>\n", "String Handling", Header, None, 0),
-        ("#include <math.h>", "#include <math.h>\n", "Math Library", Header, None, 0),
-        ("#include <stdbool.h>", "#include <stdbool.h>\n", "Boolean Type", Header, None, 0),
-        ("#include <ctype.h>", "#include <ctype.h>\n", "Char Utilities", Header, None, 0),
-        ("#include <limits.h>", "#include <limits.h>\n", "Numeric Limits", Header, None, 0),
-        ("#include <time.h>", "#include <time.h>\n", "Time & Random", Header, None, 0),
-        ("#define", "#define ", "Macro", Header, None, 0),
-        ("main", "int main() {\n    \n    return 0;\n}", "Entry point", Snippet, None, 16),
-        ("printf", "printf(\"\");", "printf(fmt, ...)", Function, Some("<stdio.h>"), 3),
-        ("scanf", "scanf(\"\", &);", "scanf(fmt, ...)", Function, Some("<stdio.h>"), 6),
-        ("fprintf", "fprintf(fp, \"\");", "fprintf(fp, fmt)", Function, Some("<stdio.h>"), 3),
-        ("sprintf", "sprintf(buf, \"\");", "sprintf(buf, fmt)", Function, Some("<stdio.h>"), 3),
-        ("puts", "puts(\"\");", "puts(str)", Function, Some("<stdio.h>"), 3),
-        ("fgets", "fgets(buf, sizeof(buf), stdin);", "fgets(buf, n, in)", Function, Some("<stdio.h>"), 0),
-        ("getchar", "getchar()", "int getchar()", Function, Some("<stdio.h>"), 0),
-        ("putchar", "putchar()", "int putchar(c)", Function, Some("<stdio.h>"), 1),
-        ("fopen", "fopen(\"\", \"r\")", "fopen(path, mode)", Function, Some("<stdio.h>"), 7),
-        ("fclose", "fclose();", "fclose(FILE*)", Function, Some("<stdio.h>"), 2),
-        ("for", "for (int i = 0; i < n; i++) {\n    \n}", "For loop", Snippet, None, 2),
-        ("while", "while () {\n    \n}", "While loop", Snippet, None, 10),
-        ("do", "do {\n    \n} while ();", "Do-while loop", Snippet, None, 2),
-        ("if", "if () {\n    \n}", "If block", Snippet, None, 10),
-        ("else if", "else if () {\n    \n}", "Else-if block", Snippet, None, 10),
-        ("else", "else {\n    \n}", "Else block", Snippet, None, 2),
-        (
-            "switch",
-            "switch () {\n    case :\n        break;\n    default:\n        break;\n}",
-            "Switch statement",
-            Snippet,
-            None,
-            59,
-        ),
-        ("return", "return 0;", "Return value", Keyword, None, 0),
-        ("struct", "struct  {\n    \n};", "Struct", Type, None, 10),
-        ("typedef", "typedef struct {\n    \n} ;", "Typedef struct", Type, None, 1),
-        ("sizeof", "sizeof()", "Size in bytes", Keyword, None, 1),
-        ("abs", "abs()", "int abs(n)", Function, Some("<stdlib.h>"), 1),
-        ("fabs", "fabs()", "double fabs(x)", Function, Some("<math.h>"), 1),
-        ("malloc", "malloc(sizeof())", "malloc(size)", Function, Some("<stdlib.h>"), 2),
-        ("calloc", "calloc(, sizeof())", "calloc(n, size)", Function, Some("<stdlib.h>"), 11),
-        ("realloc", "realloc(, )", "realloc(ptr, sz)", Function, Some("<stdlib.h>"), 3),
-        ("free", "free();", "free(ptr)", Function, Some("<stdlib.h>"), 2),
-        ("atoi", "atoi()", "int atoi(str)", Function, Some("<stdlib.h>"), 1),
-        ("atof", "atof()", "double atof(str)", Function, Some("<stdlib.h>"), 1),
-        ("rand", "rand()", "int rand()", Function, Some("<stdlib.h>"), 0),
-        ("srand", "srand(time(NULL));", "Seed random", Function, Some("<stdlib.h>"), 0),
-        ("exit", "exit(0);", "Exit program", Function, Some("<stdlib.h>"), 0),
-        ("strlen", "strlen()", "strlen(str)", Function, Some("<string.h>"), 1),
-        ("strcpy", "strcpy(, )", "strcpy(dst, src)", Function, Some("<string.h>"), 3),
-        ("strncpy", "strncpy(, , )", "strncpy(d, s, n)", Function, Some("<string.h>"), 5),
-        ("strcat", "strcat(, )", "strcat(dst, src)", Function, Some("<string.h>"), 3),
-        ("strcmp", "strcmp(, )", "strcmp(a, b)", Function, Some("<string.h>"), 3),
-        ("memset", "memset(, 0, sizeof())", "memset(p, v, n)", Function, Some("<string.h>"), 14),
-        ("memcpy", "memcpy(, , )", "memcpy(d, s, n)", Function, Some("<string.h>"), 5),
-        ("sqrt", "sqrt()", "double sqrt(x)", Function, Some("<math.h>"), 1),
-        ("pow", "pow(, )", "pow(base, exp)", Function, Some("<math.h>"), 3),
-        ("ceil", "ceil()", "double ceil(x)", Function, Some("<math.h>"), 1),
-        ("floor", "floor()", "double floor(x)", Function, Some("<math.h>"), 1),
-        ("sin", "sin()", "double sin(x)", Function, Some("<math.h>"), 1),
-        ("cos", "cos()", "double cos(x)", Function, Some("<math.h>"), 1),
-        ("isalpha", "isalpha()", "isalpha(c)", Function, Some("<ctype.h>"), 1),
-        ("isdigit", "isdigit()", "isdigit(c)", Function, Some("<ctype.h>"), 1),
-        ("toupper", "toupper()", "toupper(c)", Function, Some("<ctype.h>"), 1),
-        ("tolower", "tolower()", "tolower(c)", Function, Some("<ctype.h>"), 1),
-        ("break", "break;", "Exit loop", Keyword, None, 0),
-        ("continue", "continue;", "Next iteration", Keyword, None, 0),
-        ("int", "int ", "Integer", Type, None, 0),
-        ("char", "char ", "Character", Type, None, 0),
-        ("float", "float ", "Float", Type, None, 0),
-        ("double", "double ", "Double", Type, None, 0),
-        ("void", "void ", "Void", Type, None, 0),
-        ("long", "long ", "Long int", Type, None, 0),
-        ("short", "short ", "Short int", Type, None, 0),
-        ("unsigned", "unsigned ", "Unsigned", Keyword, None, 0),
-        ("signed", "signed ", "Signed", Keyword, None, 0),
-        ("const", "const ", "Constant", Keyword, None, 0),
-        ("static", "static ", "Static", Keyword, None, 0),
-        ("bool", "bool ", "Boolean", Type, Some("<stdbool.h>"), 0),
-        ("size_t", "size_t ", "Unsigned size", Type, None, 0),
-        ("FILE", "FILE *", "File handle", Type, Some("<stdio.h>"), 0),
-        ("NULL", "NULL", "Null pointer", Keyword, None, 0),
-        ("true", "true", "Bool true", Keyword, Some("<stdbool.h>"), 0),
-        ("false", "false", "Bool false", Keyword, Some("<stdbool.h>"), 0),
-        ("INT_MAX", "INT_MAX", "Max int", Keyword, Some("<limits.h>"), 0),
-        ("INT_MIN", "INT_MIN", "Min int", Keyword, Some("<limits.h>"), 0),
-    ];
+fn build_completions(
+    engine: &c_intellisense::CompletionEngine,
+    text: &str,
+    cursor_char: usize,
+    current_dir: Option<&Path>,
+    smart_context: bool,
+) -> Vec<CompletionItem> {
+    let mut result: Vec<CompletionItem> = Vec::new();
+    let mut seen_labels: std::collections::HashSet<String> = std::collections::HashSet::new();
 
-    raw.iter()
-        .map(|(l, ins, d, k, hdr, back)| CompletionItem {
-            label: (*l).to_string(),
-            insert: (*ins).to_string(),
-            detail: d,
-            kind: *k,
-            header: *hdr,
-            cursor_back: *back,
-        })
-        .collect()
-}
-
-/// Collects identifiers from actual code only (ignoring `//`, `/* ... */` comments and string literals).
-fn collect_local_idents(text: &str) -> BTreeSet<String> {
-    let mut set = BTreeSet::new();
-    let chars: Vec<char> = text.chars().collect();
-    let len = chars.len();
-    let mut i = 0;
-
-    while i < len {
-        let c = chars[i];
-        // Skip single-line comments
-        if c == '/' && chars.get(i + 1) == Some(&'/') {
-            while i < len && chars[i] != '\n' {
-                i += 1;
-            }
-            continue;
-        }
-        // Skip block comments
-        if c == '/' && chars.get(i + 1) == Some(&'*') {
-            i += 2;
-            while i < len && !(chars[i] == '*' && chars.get(i + 1) == Some(&'/')) {
-                i += 1;
-            }
-            i = (i + 2).min(len);
-            continue;
-        }
-        // Skip string & char literals
-        if c == '"' || c == '\'' {
-            let q = c;
-            i += 1;
-            while i < len && chars[i] != q && chars[i] != '\n' {
-                if chars[i] == '\\' {
-                    i += 1;
+    if smart_context {
+        if let Some((_, pref)) = extract_token_prefix(text, cursor_char, false) {
+            for item in smart_ai_c_completions(text, cursor_char, &pref) {
+                if seen_labels.insert(item.label.clone()) {
+                    result.push(item);
                 }
-                i += 1;
             }
-            i = (i + 1).min(len);
-            continue;
-        }
-        // Skip #include lines
-        if c == '#' {
-            while i < len && chars[i] != '\n' {
-                i += 1;
-            }
-            continue;
-        }
-        if c.is_alphabetic() || c == '_' {
-            let start = i;
-            while i < len && (chars[i].is_alphanumeric() || chars[i] == '_') {
-                i += 1;
-            }
-            if i - start >= 2 {
-                let ident: String = chars[start..i].iter().collect();
-                set.insert(ident);
-            }
-        } else {
-            i += 1;
-        }
-    }
-    set
-}
-
-fn build_completions(text: &str, prefix: &str) -> Vec<CompletionItem> {
-    let pref_low = prefix.to_lowercase();
-    let mut seen = BTreeSet::new();
-    let mut exact_prefix = vec![];
-    let mut contains = vec![];
-
-    for item in c_snippets() {
-        let lbl_low = item.label.to_lowercase();
-        if lbl_low == pref_low {
-            continue;
-        }
-        if lbl_low.starts_with(&pref_low) {
-            seen.insert(item.label.clone());
-            exact_prefix.push(item);
-        } else if pref_low.len() >= 2 && lbl_low.contains(&pref_low) {
-            seen.insert(item.label.clone());
-            contains.push(item);
         }
     }
 
-    for ident in collect_local_idents(text) {
-        if ident == prefix || seen.contains(&ident) {
-            continue;
+    let candidates = if smart_context {
+        engine.complete_with_dir(text, cursor_char, current_dir)
+    } else {
+        let mut cfg = c_intellisense::CompletionConfig::default();
+        cfg.smart_context = false;
+        let basic = c_intellisense::CompletionEngine::new(cfg);
+        basic.complete_with_dir(text, cursor_char, current_dir)
+    };
+
+    for c in candidates {
+        if result.len() >= 12 {
+            break;
         }
-        let low = ident.to_lowercase();
-        if low.starts_with(&pref_low) {
-            seen.insert(ident.clone());
-            exact_prefix.push(CompletionItem {
-                label: ident.clone(),
-                insert: ident,
-                detail: "local",
-                kind: CompKind::Local,
-                header: None,
-                cursor_back: 0,
+        if seen_labels.insert(c.label.clone()) {
+            result.push(CompletionItem {
+                label: c.label,
+                insert: c.insert_text,
+                detail: c.detail,
+                kind: symbol_kind_to_comp(c.kind),
+                header: c.required_header,
+                cursor_back: c.cursor_back,
             });
         }
     }
 
-    exact_prefix.extend(contains);
-    exact_prefix.truncate(8);
-    exact_prefix
+    result
 }
-
-// ───────────────────────────── Persistent config ─────────────────────────────
-

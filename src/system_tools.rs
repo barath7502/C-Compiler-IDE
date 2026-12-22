@@ -12,34 +12,120 @@ fn file_name(p: &Path) -> String {
         .unwrap_or_else(|| p.display().to_string())
 }
 
-fn lang_label(p: &Path) -> &'static str {
-    match p
-        .extension()
+/// Returns the lowercase file extension (without leading dot), or empty string if none.
+fn file_ext_lower(p: &Path) -> String {
+    p.extension()
         .and_then(|e| e.to_str())
-        .unwrap_or("")
-        .to_lowercase()
-        .as_str()
-    {
+        .map(|s| s.to_lowercase())
+        .unwrap_or_default()
+}
+
+/// True for `.c` and `.h` files.
+fn is_c_header_or_source(p: &Path) -> bool {
+    matches!(file_ext_lower(p).as_str(), "c" | "h")
+}
+
+/// True for C / C++ source and header files.
+fn is_c_family_file(p: &Path) -> bool {
+    matches!(
+        file_ext_lower(p).as_str(),
+        "c" | "h" | "cpp" | "cc" | "cxx" | "hpp"
+    )
+}
+
+/// Shared short badge label & accent color for editor tabs and New File previews.
+fn file_badge_for_ext(ext: &str, accent_col: Color32) -> (&'static str, Color32) {
+    match ext {
+        "c" => ("C", accent_col),
+        "h" => ("H", Color32::from_rgb(156, 108, 245)),
+        "txt" => ("TXT", Color32::from_rgb(86, 182, 140)),
+        "csv" | "tsv" => ("CSV", Color32::from_rgb(52, 198, 130)),
+        "json" => ("JSON", Color32::from_rgb(235, 178, 65)),
+        "md" | "markdown" => ("MD", Color32::from_rgb(96, 165, 250)),
+        "log" => ("LOG", Color32::from_rgb(148, 163, 184)),
+        _ => ("FILE", Color32::from_rgb(148, 163, 184)),
+    }
+}
+
+fn lang_label(p: &Path) -> &'static str {
+    match file_ext_lower(p).as_str() {
         "c" => "C",
         "h" => "C Header",
         "cpp" | "cc" | "cxx" => "C++",
+        "txt" => "Text",
+        "csv" => "CSV",
+        "tsv" => "TSV",
+        "json" => "JSON",
+        "md" | "markdown" => "Markdown",
+        "xml" => "XML",
+        "html" | "htm" => "HTML",
+        "css" => "CSS",
+        "js" => "JavaScript",
+        "ts" => "TypeScript",
+        "yaml" | "yml" => "YAML",
+        "toml" => "TOML",
+        "ini" | "cfg" | "conf" => "Config",
+        "log" => "Log",
+        "sql" => "SQL",
+        "sh" | "bat" | "ps1" => "Script",
         "rs" => "Rust",
         "py" => "Python",
         _ => "Plain Text",
     }
 }
 
-fn template_for(name: &str) -> &'static str {
-    match Path::new(name)
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("")
-    {
-        "c" => C_TEMPLATE,
-        "cpp" | "cc" | "cxx" => CPP_TEMPLATE,
-        "rs" => RS_TEMPLATE,
-        "py" => PY_TEMPLATE,
-        _ => "",
+fn file_kind_preview(name: &str) -> String {
+    let ext = file_ext_lower(Path::new(name));
+    match ext.as_str() {
+        "c" => "C Source File".to_string(),
+        "h" => "C Header File".to_string(),
+        "cpp" | "cc" | "cxx" => "C++ Source File".to_string(),
+        "txt" => "Text File".to_string(),
+        "csv" => "CSV File".to_string(),
+        "tsv" => "TSV File".to_string(),
+        "json" => "JSON File".to_string(),
+        "md" | "markdown" => "Markdown File".to_string(),
+        "xml" => "XML File".to_string(),
+        "html" | "htm" => "HTML File".to_string(),
+        "css" => "CSS File".to_string(),
+        "js" => "JavaScript File".to_string(),
+        "ts" => "TypeScript File".to_string(),
+        "yaml" | "yml" => "YAML File".to_string(),
+        "toml" => "TOML File".to_string(),
+        "ini" | "cfg" | "conf" => "Config File".to_string(),
+        "log" => "Log File".to_string(),
+        "sql" => "SQL File".to_string(),
+        "py" => "Python File".to_string(),
+        "rs" => "Rust File".to_string(),
+        "" => "File".to_string(),
+        other => format!("{} File", other.to_uppercase()),
+    }
+}
+
+fn template_for(name: &str) -> String {
+    let ext = file_ext_lower(Path::new(name));
+    match ext.as_str() {
+        "c" => C_TEMPLATE.to_string(),
+        "h" => {
+            let guard = Path::new(name)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("HEADER")
+                .chars()
+                .map(|c| {
+                    if c.is_ascii_alphanumeric() {
+                        c.to_ascii_uppercase()
+                    } else {
+                        '_'
+                    }
+                })
+                .collect::<String>();
+            format!("#ifndef {guard}_H\n#define {guard}_H\n\n\n#endif // {guard}_H\n")
+        }
+        "cpp" | "cc" | "cxx" => CPP_TEMPLATE.to_string(),
+        "rs" => RS_TEMPLATE.to_string(),
+        "py" => PY_TEMPLATE.to_string(),
+        _ => String::new(),
     }
 }
 
@@ -104,26 +190,6 @@ fn first_c_file(dir: &Path) -> Option<PathBuf> {
     v.into_iter().next()
 }
 
-fn collect_files_by_ext(dir: &Path, exts: &[&str], out: &mut Vec<PathBuf>) {
-    let Ok(rd) = fs::read_dir(dir) else {
-        return;
-    };
-    for e in rd.filter_map(|x| x.ok()) {
-        let p = e.path();
-        let name = e.file_name().to_string_lossy().to_string();
-        if name == ".git" || name == "target" || name == "node_modules" {
-            continue;
-        }
-        if p.is_dir() {
-            collect_files_by_ext(&p, exts, out);
-        } else if let Some(ext) = p.extension().and_then(|s| s.to_str()) {
-            let low = ext.to_lowercase();
-            if exts.iter().any(|x| *x == low) {
-                out.push(p);
-            }
-        }
-    }
-}
 
 fn char_to_byte(t: &str, c: usize) -> usize {
     t.char_indices().nth(c).map(|(b, _)| b).unwrap_or(t.len())
@@ -298,19 +364,91 @@ fn detect_compilers() -> Compilers {
     }
 }
 
+#[cfg(target_os = "linux")]
+fn linux_pkg_install_args(pkg_kind: &str) -> Option<(Vec<&'static str>, &'static str)> {
+    if probe("apt-get").is_some() {
+        if pkg_kind == "git" {
+            Some((vec!["apt-get", "install", "-y", "git"], "sudo apt install -y git"))
+        } else {
+            Some((vec!["apt-get", "install", "-y", "build-essential"], "sudo apt install -y build-essential"))
+        }
+    } else if probe("dnf").is_some() {
+        if pkg_kind == "git" {
+            Some((vec!["dnf", "install", "-y", "git"], "sudo dnf install -y git"))
+        } else {
+            Some((vec!["dnf", "install", "-y", "gcc", "gcc-c++", "make"], "sudo dnf install -y gcc gcc-c++ make"))
+        }
+    } else if probe("pacman").is_some() {
+        if pkg_kind == "git" {
+            Some((vec!["pacman", "-S", "--noconfirm", "git"], "sudo pacman -S git"))
+        } else {
+            Some((vec!["pacman", "-S", "--noconfirm", "base-devel"], "sudo pacman -S base-devel"))
+        }
+    } else if probe("zypper").is_some() {
+        if pkg_kind == "git" {
+            Some((vec!["zypper", "install", "-y", "git"], "sudo zypper install -y git"))
+        } else {
+            Some((vec!["zypper", "install", "-y", "gcc", "gcc-c++", "make"], "sudo zypper install -y gcc gcc-c++ make"))
+        }
+    } else {
+        None
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn install_linux_compiler_job(tx: &Sender<Msg>, ctx: &egui::Context) -> Result<PathBuf, String> {
+    let Some((args, manual_cmd)) = linux_pkg_install_args("compiler") else {
+        return Err("No supported package manager found (apt, dnf, pacman, zypper). Please install gcc and g++ manually.".into());
+    };
+    if probe("pkexec").is_none() {
+        return Err(format!("pkexec not found. Run in terminal: {manual_cmd}"));
+    }
+    clog(tx, ctx, format!("Running with pkexec: {manual_cmd}
+"));
+    let out = new_cmd("pkexec")
+        .args(&args)
+        .output()
+        .map_err(|e| format!("Failed to run pkexec: {e}
+Run manually: {manual_cmd}"))?;
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    if !stdout.trim().is_empty() {
+        clog(tx, ctx, format!("{stdout}
+"));
+    }
+    if !out.status.success() {
+        let code = out.status.code().unwrap_or(-1);
+        if code == 126 || code == 127 {
+            return Err(format!("UAC_DENIED: Authorization cancelled. Run manually: {manual_cmd}"));
+        }
+        return Err(format!("Install failed: {stderr}
+Run manually: {manual_cmd}"));
+    }
+    clog(tx, ctx, "Done! C compiler installed.
+");
+    Ok(PathBuf::from("/usr/bin"))
+}
+
 fn clog(tx: &Sender<Msg>, ctx: &egui::Context, s: impl Into<String>) {
     let _ = tx.send(Msg::CompilerInstallLog(s.into()));
     ctx.request_repaint();
 }
 
 fn install_mingw_job(tx: &Sender<Msg>, ctx: &egui::Context) -> Result<PathBuf, String> {
-    if !cfg!(windows) {
+    #[cfg(target_os = "linux")]
+    {
+        return install_linux_compiler_job(tx, ctx);
+    }
+    #[cfg(all(not(windows), not(target_os = "linux")))]
+    {
         return Err(
-            "Automatic MinGW-w64 download is for Windows. On Linux run `sudo apt install build-essential`, or on macOS run `xcode-select --install`."
+            "Automatic compiler download is for Windows and Linux. On macOS run `xcode-select --install`."
                 .to_string(),
         );
     }
 
+    #[cfg(windows)]
+    {
     let install_root = std::env::var_os("LOCALAPPDATA")
         .or_else(|| std::env::var_os("USERPROFILE"))
         .map(PathBuf::from)
@@ -437,8 +575,10 @@ fn install_mingw_job(tx: &Sender<Msg>, ctx: &egui::Context) -> Result<PathBuf, S
 
     clog(tx, ctx, "Done! MinGW-w64 is ready to use.\n");
     Ok(bin_dir)
+    }
 }
 
+#[cfg(windows)]
 fn find_w64devkit_asset_url(json: &str) -> Option<String> {
     let mut best_zip: Option<String> = None;
     let mut best_7z_exe: Option<String> = None;
@@ -455,6 +595,7 @@ fn find_w64devkit_asset_url(json: &str) -> Option<String> {
     best_zip.or(best_7z_exe)
 }
 
+#[cfg(windows)]
 fn find_gcc_bin_dir(root: &Path) -> Option<PathBuf> {
     for rel in ["w64devkit/bin", "mingw64/bin", "bin"] {
         let d = root.join(rel);
@@ -549,11 +690,22 @@ fn c_build_dir() -> PathBuf {
             return p;
         }
     }
+    #[cfg(unix)]
+    if let Some(cache) = std::env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
+    {
+        let p = cache.join("c-compiler-ide").join("build");
+        if fs::create_dir_all(&p).is_ok() {
+            return p;
+        }
+    }
     let p = std::env::temp_dir().join("c_compiler_build");
     let _ = fs::create_dir_all(&p);
     p
 }
 
+#[cfg(windows)]
 fn add_defender_build_exclusion(compiler_dir: Option<PathBuf>) {
     #[cfg(windows)]
     {
@@ -674,12 +826,10 @@ fn any_local_header_newer(dir: &Path, exe: &Path) -> bool {
     };
     for e in rd.flatten() {
         let p = e.path();
-        if let Some(ext) = p.extension().and_then(|s| s.to_str()) {
-            if matches!(ext.to_lowercase().as_str(), "h" | "hpp") {
-                if let Ok(m) = fs::metadata(&p).and_then(|md| md.modified()) {
-                    if m > exe_mod {
-                        return true;
-                    }
+        if matches!(file_ext_lower(&p).as_str(), "h" | "hpp") {
+            if let Ok(m) = fs::metadata(&p).and_then(|md| md.modified()) {
+                if m > exe_mod {
+                    return true;
                 }
             }
         }
@@ -722,11 +872,7 @@ fn execute(
     tx: &Sender<Msg>,
     ctx: &egui::Context,
 ) {
-    let ext = file
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("")
-        .to_lowercase();
+    let ext = file_ext_lower(file);
     let dir = file.parent().unwrap_or(Path::new(".")).to_path_buf();
     let build = c_build_dir();
     let stem = file
@@ -930,18 +1076,14 @@ fn execute(
             }
         });
     }
-    let h1 = pipe_reader(
-        child.stdout.take().unwrap(),
-        tx.clone(),
-        ctx.clone(),
-        Kind::Normal,
-    );
-    let h2 = pipe_reader(
-        child.stderr.take().unwrap(),
-        tx.clone(),
-        ctx.clone(),
-        Kind::Error,
-    );
+    let h1 = child
+        .stdout
+        .take()
+        .map(|p| pipe_reader(p, tx.clone(), ctx.clone(), Kind::Normal));
+    let h2 = child
+        .stderr
+        .take()
+        .map(|p| pipe_reader(p, tx.clone(), ctx.clone(), Kind::Error));
 
     let mut stopped = false;
     let status = loop {
@@ -958,8 +1100,12 @@ fn execute(
         }
         thread::sleep(Duration::from_millis(2));
     };
-    let _ = h1.join();
-    let _ = h2.join();
+    if let Some(h) = h1 {
+        let _ = h.join();
+    }
+    if let Some(h) = h2 {
+        let _ = h.join();
+    }
 
     let secs = start.elapsed().as_secs_f32();
     let is_void_main = (ext == "c" || ext == "cpp") && uses_void_main(file);
@@ -984,7 +1130,7 @@ fn execute(
                 emit(
                     tx,
                     ctx,
-                    "Tip: Slow first run is caused by Windows Defender scanning the new .exe. Go to Settings -> Editor & Console -> Fast First-Run to exclude the build folder (~0.02s).\n",
+                    "Tip: Slow first run is caused by Windows Defender scanning the new .exe. Go to Settings -> Workspace & Build -> Build Cache & Windows Defender to exclude the build folder (~0.02s).\n",
                     Kind::Info,
                 );
             }
@@ -1044,4 +1190,342 @@ fn extract_json_str_by_key<'a>(input: &'a str, key: &str) -> Option<(String, &'a
         }
     }
     None
+}
+
+// ───────────────────────────── clang-format & Full Toolchain Installer ─────────────────────────────
+
+fn find_clang_format() -> Option<PathBuf> {
+    let probe_bin = |bin: &Path| -> bool {
+        new_cmd(bin)
+            .arg("--version")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map(|st| st.success())
+            .unwrap_or(false)
+    };
+
+    if probe_bin(Path::new("clang-format")) {
+        return Some(PathBuf::from("clang-format"));
+    }
+
+    #[cfg(windows)]
+    {
+        let mut candidates = vec![
+            PathBuf::from(r"C:\Program Files\LLVM\bin\clang-format.exe"),
+            PathBuf::from(r"C:\msys64\ucrt64\bin\clang-format.exe"),
+            PathBuf::from(r"C:\msys64\mingw64\bin\clang-format.exe"),
+            PathBuf::from(r"C:\msys64\clang64\bin\clang-format.exe"),
+            PathBuf::from(r"C:\mingw64\bin\clang-format.exe"),
+        ];
+        if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+            candidates.push(local.join("Programs").join("LLVM").join("bin").join("clang-format.exe"));
+            candidates.push(local.join("CCompiler").join("llvm").join("bin").join("clang-format.exe"));
+            candidates.push(local.join("CCompiler").join("tools").join("bin").join("clang-format.exe"));
+        }
+        for c in candidates {
+            if c.exists() && probe_bin(&c) {
+                return Some(c);
+            }
+        }
+    }
+    None
+}
+
+fn format_with_clang_format(bin: &Path, code: &str, filename: &str) -> Option<String> {
+    let style = "{BasedOnStyle: LLVM, IndentWidth: 4, TabWidth: 4, UseTab: Never, BreakBeforeBraces: Attach, ColumnLimit: 100}";
+    let mut child = new_cmd(bin)
+        .args([
+            &format!("--assume-filename={filename}"),
+            &format!("--style={style}"),
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = stdin.write_all(code.as_bytes());
+    }
+    let out = child.wait_with_output().ok()?;
+    if out.status.success() {
+        String::from_utf8(out.stdout).ok()
+    } else {
+        None
+    }
+}
+
+#[cfg(windows)]
+fn prepend_process_and_user_path(bin_dir: &Path) {
+    let bin_escaped = bin_dir.display().to_string().replace('\'', "''");
+    let ps_path = format!(
+        "$bin = '{bin_escaped}'; \
+         $cur = [Environment]::GetEnvironmentVariable('Path', 'User'); \
+         if (-not $cur) {{ $cur = '' }}; \
+         $parts = $cur -split ';' | Where-Object {{ $_ -ne '' }}; \
+         if ($parts -notcontains $bin) {{ \
+             $newPath = ($parts + $bin) -join ';'; \
+             [Environment]::SetEnvironmentVariable('Path', $newPath, 'User'); \
+         }}"
+    );
+    let _ = new_cmd("powershell")
+        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &ps_path])
+        .output();
+
+    let mut paths = vec![bin_dir.to_path_buf()];
+    if let Some(old) = std::env::var_os("PATH") {
+        paths.extend(std::env::split_paths(&old));
+    }
+    if let Ok(joined) = std::env::join_paths(paths) {
+        std::env::set_var("PATH", joined);
+    }
+}
+
+#[cfg(windows)]
+fn find_clang_format_windows_exe_url(json: &str) -> Option<String> {
+    let mut best: Option<String> = None;
+    let mut rest = json;
+    while let Some((url, rem)) = extract_json_str_by_key(rest, "browser_download_url") {
+        let low = url.to_lowercase();
+        let fname = low.rsplit('/').next().unwrap_or("");
+        if fname.starts_with("clang-format")
+            && fname.contains("windows")
+            && (fname.contains("amd64") || fname.contains("x86_64") || fname.contains("x64"))
+            && fname.ends_with(".exe")
+            && !fname.ends_with(".sig")
+            && !fname.ends_with(".sha512")
+        {
+            best = Some(url);
+        }
+        rest = rem;
+    }
+    best
+}
+
+#[cfg(windows)]
+fn install_clang_format_standalone_windows(
+    tx: &Sender<Msg>,
+    ctx: &egui::Context,
+) -> Option<PathBuf> {
+    clog(
+        tx,
+        ctx,
+        "\n── Downloading standalone clang-format.exe (no full LLVM) ──\n",
+    );
+    let bin_dir = std::env::var_os("LOCALAPPDATA")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("CCompiler")
+        .join("tools")
+        .join("bin");
+    let _ = fs::create_dir_all(&bin_dir);
+    let target_exe = bin_dir.join("clang-format.exe");
+
+    let repos = [
+        "https://api.github.com/repos/cpp-linter/clang-tools-static-binaries/releases/latest",
+        "https://api.github.com/repos/muttleyxd/clang-tools-static-binaries/releases/latest",
+    ];
+
+    let mut dl_url: Option<String> = None;
+    for api_url in repos {
+        if let Ok(out) = new_cmd("curl")
+            .args(["-sSL", "-H", "User-Agent: C-Compiler-IDE", api_url])
+            .output()
+        {
+            if out.status.success() {
+                let json = String::from_utf8_lossy(&out.stdout);
+                if let Some(u) = find_clang_format_windows_exe_url(&json) {
+                    dl_url = Some(u);
+                    break;
+                }
+            }
+        }
+    }
+
+    let Some(url) = dl_url else {
+        clog(
+            tx,
+            ctx,
+            "Could not locate standalone clang-format.exe release asset.\n",
+        );
+        return None;
+    };
+
+    clog(tx, ctx, "Downloading standalone clang-format.exe (~3 MB)...\n");
+    let dl = new_cmd("curl")
+        .args(["-sSL", "-o"])
+        .arg(&target_exe)
+        .arg(&url)
+        .output()
+        .ok()?;
+    if dl.status.success() && target_exe.exists() {
+        prepend_process_and_user_path(&bin_dir);
+        clog(
+            tx,
+            ctx,
+            format!("clang-format ready at {}\n", target_exe.display()),
+        );
+        return Some(bin_dir);
+    }
+    let _ = fs::remove_file(&target_exe);
+    clog(tx, ctx, "Failed to download standalone clang-format.exe.\n");
+    None
+}
+
+fn install_full_toolchain_job(
+    need_gcc: bool,
+    need_clang_format: bool,
+    tx: &Sender<Msg>,
+    ctx: &egui::Context,
+) -> Result<PathBuf, String> {
+    clog(
+        tx,
+        ctx,
+        "Built-in C IntelliSense Engine & tree-sitter-c AST parser: Bundled and ready (0 MB download).\n",
+    );
+
+    let mut last_dir = PathBuf::from(".");
+    if need_gcc {
+        last_dir = install_mingw_job(tx, ctx)?;
+    } else {
+        clog(tx, ctx, "C Compiler (GCC): Already installed.\n");
+    }
+
+    #[cfg(windows)]
+    {
+        if need_clang_format {
+            if let Some(bin) = install_clang_format_standalone_windows(tx, ctx) {
+                last_dir = bin;
+            } else {
+                clog(
+                    tx,
+                    ctx,
+                    "Note: clang-format could not be downloaded right now. Built-in C formatter remains active.\n",
+                );
+            }
+        } else {
+            clog(tx, ctx, "clang-format: Already installed.\n");
+        }
+    }
+
+    #[cfg(not(windows))]
+    {
+        if need_clang_format {
+            clog(
+                tx,
+                ctx,
+                "Install clang-format via your system package manager if needed (e.g. `sudo pacman -S clang` or `sudo apt install clang-format`).\n",
+            );
+        }
+    }
+
+    clog(tx, ctx, "\nLightweight toolchain setup complete!\n");
+    Ok(last_dir)
+}
+
+
+/// Detects whether the host OS is currently using Dark Mode (Windows Registry / Linux DE).
+/// Defaults to dark (`true`) if the OS preference cannot be determined.
+fn detect_system_dark_mode() -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        if let Ok(out) = Command::new("reg")
+            .args([
+                "query",
+                r"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+                "/v",
+                "AppsUseLightTheme",
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+        {
+            let text = String::from_utf8_lossy(&out.stdout);
+            for line in text.lines() {
+                if line.contains("AppsUseLightTheme") {
+                    if let Some(val) = line.split_whitespace().last() {
+                        if val == "0x1" || val == "1" {
+                            return false;
+                        }
+                        if val == "0x0" || val == "0" {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        return true;
+    }
+    #[cfg(not(windows))]
+    {
+        if let Ok(gtk) = std::env::var("GTK_THEME") {
+            let low = gtk.to_lowercase();
+            if low.contains("dark") {
+                return true;
+            }
+            if low.contains("light") {
+                return false;
+            }
+        }
+        if let Ok(out) = Command::new("gsettings")
+            .args(["get", "org.gnome.desktop.interface", "color-scheme"])
+            .output()
+        {
+            let text = String::from_utf8_lossy(&out.stdout).to_lowercase();
+            if text.contains("prefer-dark") {
+                return true;
+            }
+            if text.contains("prefer-light") || text.contains("default") {
+                return false;
+            }
+        }
+        if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+            if let Ok(kde) = fs::read_to_string(home.join(".config").join("kdeglobals")) {
+                for line in kde.lines() {
+                    if let Some(val) = line.strip_prefix("ColorScheme=") {
+                        let low = val.to_lowercase();
+                        if low.contains("dark") {
+                            return true;
+                        }
+                        if low.contains("light") {
+                            return false;
+                        }
+                    }
+                }
+            }
+        }
+        true
+    }
+}
+
+#[cfg(test)]
+mod system_tools_tests {
+    use super::*;
+
+    #[test]
+    fn file_ext_helpers_handle_case_and_missing_ext() {
+        assert_eq!(file_ext_lower(Path::new("Main.C")), "c");
+        assert_eq!(file_ext_lower(Path::new("data.TXT")), "txt");
+        assert_eq!(file_ext_lower(Path::new("Makefile")), "");
+        assert!(is_c_header_or_source(Path::new("utils.H")));
+        assert!(!is_c_header_or_source(Path::new("notes.txt")));
+        assert!(is_c_family_file(Path::new("demo.cpp")));
+        assert!(!is_c_family_file(Path::new("data.csv")));
+    }
+
+    #[test]
+    fn templates_and_labels_match_file_types() {
+        assert_eq!(lang_label(Path::new("a.c")), "C");
+        assert_eq!(lang_label(Path::new("a.txt")), "Text");
+        assert_eq!(lang_label(Path::new("a.csv")), "CSV");
+        assert_eq!(file_kind_preview("hello.c"), "C Source File");
+        assert_eq!(file_kind_preview("notes.txt"), "Text File");
+        assert!(template_for("math_utils.h").contains("#ifndef MATH_UTILS_H"));
+        assert!(template_for("main.c").contains("int main()"));
+        assert!(template_for("data.txt").is_empty());
+    }
 }
